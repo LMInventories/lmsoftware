@@ -623,7 +623,7 @@ class ProofreadSuggestionLog(db.Model):
     room          = db.Column(db.String(255), nullable=True)
     item_name     = db.Column(db.String(255), nullable=True)
     field         = db.Column(db.String(30), nullable=False)
-    kind          = db.Column(db.String(30), nullable=False)    # spelling | mistranscription | grammar | wording
+    kind          = db.Column(db.String(30), nullable=False)    # spelling | mistranscription | grammar | wording | move_to_condition
     original      = db.Column(db.Text, nullable=False)
     suggested     = db.Column(db.Text, nullable=False)
     decision      = db.Column(db.String(10), nullable=False)    # accepted | dismissed

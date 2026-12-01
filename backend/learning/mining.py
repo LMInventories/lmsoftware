@@ -34,6 +34,7 @@ import argparse
 import difflib
 import hashlib
 import json
+import re
 from datetime import datetime
 
 from sqlalchemy import bindparam, text
@@ -167,6 +168,101 @@ def _items_for_section(engine, section_id: int):
     with engine.connect() as conn:
         rows = conn.execute(query, {'sid': section_id}).fetchall()
     return [{'id': str(r.id), 'name': r.name} for r in rows]
+
+
+# ── Fixed sections (meters, keys, alarms ...) ────────────────────────────────
+# They aren't template sections: report_data keys them fs_{section}_{slug}, with rows fs_{section}_{row},
+# built from the section settings for the inspection type.
+_FIXED_SETTING_BY_TYPE = {'midterm': 'midterm_sections', 'heads_up': 'heads_up_sections'}
+
+
+def _fixed_sections_from(sections: list) -> dict:
+    """{report_data key: {'name', 'type', 'items': {row id: label}}} from the settings list."""
+    from routes.pdf_generator import _infer_type
+    out = {}
+    enabled = [s for s in sections or [] if s.get('enabled', True)]
+    for idx, section in enumerate(enabled):
+        name = section.get('name') or ''
+        key = f'fs_{idx}_' + re.sub(r'[^a-z0-9]', '_', name.lower())
+        out[key] = {
+            'name': name,
+            'type': _infer_type(section.get('columns') or [], name),
+            'items': {f'fs_{idx}_{row}': item.get('name') or item.get('question') or ''
+                      for row, item in enumerate(section.get('items') or [])},
+        }
+    return out
+
+
+def _load_fixed_sections(engine, inspection_type: str) -> dict:
+    from routes import fixed_sections as defaults
+    setting = _FIXED_SETTING_BY_TYPE.get(inspection_type, 'fixed_sections')
+    with engine.connect() as conn:
+        row = conn.execute(text('SELECT value FROM system_settings WHERE key = :k'), {'k': setting}).fetchone()
+    try:
+        sections = json.loads(row.value) if row and row.value else None
+    except ValueError:
+        sections = None
+    if sections is None:
+        sections = {
+            'midterm_sections': defaults.DEFAULT_MIDTERM_SECTIONS,
+            'heads_up_sections': defaults.DEFAULT_HEADS_UP_SECTIONS,
+        }.get(setting, defaults.DEFAULT_FIXED_SECTIONS)
+    return _fixed_sections_from(sections)
+
+
+def _fixed_section_key(entry: dict, fixed: dict):
+    """The fixed section a log entry belongs to, or None if it isn't one. Newer app builds log the
+    key; older entries are matched by section name."""
+    key = str(entry.get('sectionKey') or '')
+    if key.startswith('fs_'):
+        return key
+    if key:
+        return None
+    room = (entry.get('room') or '').strip().lower()
+    return next((k for k, s in fixed.items() if s['name'].strip().lower() == room), None)
+
+
+def _diff_fixed_entry(entry: dict, report_data: dict, key: str, fixed: dict):
+    section = fixed.get(key) or {}
+    section_type = entry.get('sectionType') if entry.get('sectionType') not in (None, 'fixed') else None
+    section_type = section_type or section.get('type') or 'fixed'
+    data = report_data.get(key) or {}
+    extras = {str(e.get('_eid')): e for e in data.get('_extra') or [] if isinstance(e, dict)}
+    names = {**section.get('items', {}), **{i: e.get('name') or '' for i, e in extras.items()},
+             **(data.get('_names') or {})}
+    hidden = {str(x) for x in data.get('_hidden') or []} | _deleted_ids(data)
+    filled = entry.get('filled') or {}
+    instant = entry.get('mode') == 'instant'
+
+    if instant:
+        item_id = str(entry.get('itemId') or '')
+        if not item_id:
+            label = (entry.get('item') or '').strip().lower()
+            matches = [i for i, n in names.items() if label and str(n).strip().lower() == label]
+            item_id = matches[0] if len(matches) == 1 else ''
+        if not item_id:
+            return None
+        filled = {item_id: filled}
+
+    fill_fn_name = '_claude_fill_item' if instant else '_claude_fill_fixed_section'
+    all_diffs = []
+    for item_id, fields in filled.items():
+        if not isinstance(fields, dict):
+            continue
+        fields = dict(fields)
+        if section_type == 'cleaning_summary' and 'notes' in fields:   # stored under cleanlinessNotes
+            fields['cleanlinessNotes'] = fields.pop('notes')
+        row = data.get(item_id)
+        if item_id in extras:   # web edits to an added row live on the _extra entry itself
+            row = {**(row or {}), **{k: v for k, v in extras[item_id].items() if v}}
+        diffs = _diff_item_fields(fields, row, hidden, item_id, fill_fn_name)
+        for d in diffs:
+            d['item_id'] = item_id
+            d['item_name'] = names.get(item_id) or fields.get('name') or entry.get('item')
+            if instant and not entry.get('itemId'):
+                d['match_confidence'] = 'similar'   # row found by its label
+        all_diffs.extend(diffs)
+    return {'section_id': key, 'section_type': section_type, 'fill_fn_name': fill_fn_name, 'diffs': all_diffs}
 
 
 def _infer_fill_fn_name(entry: dict, inspection_type: str, section_type: str) -> str:
@@ -455,6 +551,7 @@ def run_daily_mining(pool_size: int = 200, force_inspection_id: int | None = Non
     ledger_starts = {} if force_inspection_id else _ledger_start_indices(engine, [i.id for i in inspections])
 
     section_cache = {}   # template_id -> {name.lower(): (id, type)}
+    fixed_cache = {}     # inspection_type -> {report_data key: fixed section}
     items_cache = {}     # section_id -> items list
 
     with engine.connect() as conn:
@@ -480,16 +577,25 @@ def run_daily_mining(pool_size: int = 200, force_inspection_id: int | None = Non
             if insp.template_id not in section_cache:
                 section_cache[insp.template_id] = _sections_for_template(engine, insp.template_id)
             section_map = section_cache[insp.template_id]
+            if insp.inspection_type not in fixed_cache:
+                fixed_cache[insp.inspection_type] = _load_fixed_sections(engine, insp.inspection_type)
+            fixed = fixed_cache[insp.inspection_type]
 
             pending_rows = []
             for idx, entry in new_entries:
                 mode = entry.get('mode')
-                if mode == 'room':
-                    result = _diff_room_mode_entry(entry, report_data, section_map, insp.inspection_type)
-                elif mode == 'instant':
-                    result = _diff_instant_mode_entry(entry, report_data, section_map, engine, items_cache)
-                else:
+                if mode not in ('room', 'instant'):
                     continue
+                # A template room wins over a fixed section of the same name
+                fixed_key = _fixed_section_key(entry, fixed)
+                if fixed_key and not entry.get('sectionKey') and (entry.get('room') or '').strip().lower() in section_map:
+                    fixed_key = None
+                if fixed_key:
+                    result = _diff_fixed_entry(entry, report_data, fixed_key, fixed)
+                elif mode == 'room':
+                    result = _diff_room_mode_entry(entry, report_data, section_map, insp.inspection_type)
+                else:
+                    result = _diff_instant_mode_entry(entry, report_data, section_map, engine, items_cache)
                 if result is None or not result['diffs']:
                     continue
 
@@ -504,7 +610,9 @@ def run_daily_mining(pool_size: int = 200, force_inspection_id: int | None = Non
                 stats['diffs_written'] += len(result['diffs'])
 
                 all_unchanged = all(d['edit_type'] == 'unchanged' and d['match_confidence'] == 'exact' for d in result['diffs'])
-                if all_unchanged and mode == 'room':
+                # Fixed sections aren't promoted: their fills depend on the inspection's client names,
+                # which the eval harness doesn't have.
+                if all_unchanged and mode == 'room' and not fixed_key:
                     section_id = result['section_id']
                     if section_id not in items_cache:
                         items_cache[section_id] = _items_for_section(engine, int(section_id))

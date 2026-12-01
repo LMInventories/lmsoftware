@@ -32,9 +32,13 @@ from sqlalchemy import text
 
 from learning._db import get_engine
 from learning.proposal import _extract_ops, _normalize
+from routes.transcription_vocabulary import is_brand
 
 MIN_ROWS = 3
 MIN_INSPECTIONS = 2
+# A correction to a known appliance / fitting brand is unambiguous, so it is put forward sooner
+BRAND_MIN_ROWS = 2
+BRAND_MIN_INSPECTIONS = 1
 MAX_PHRASE_WORDS = 3
 MAX_JUDGED_PER_RUN = 25
 _MODEL = 'claude-sonnet-4-6'
@@ -68,6 +72,7 @@ def _load_proofread_rows(conn, since, decision: str) -> list:
             FROM transcription_proofread_suggestions p
             JOIN inspections i ON i.id = p.inspection_id
             WHERE p.decision = :decision AND p.created_at >= :since
+              AND p.kind <> 'move_to_condition'  -- moving wording between fields is not a correction
         '''), {'decision': decision, 'since': since}).fetchall()
     except Exception as e:
         conn.rollback()
@@ -123,12 +128,17 @@ def build_candidates(rows, known: set, dismissed: dict | None = None) -> list:
             c['inspections'].add(r.inspection_id)
             if r.inspector_id is not None:
                 c['inspectors'].add(r.inspector_id)
+    def enough(key, c) -> bool:
+        brand = is_brand(key[1])
+        return (len(c['rows']) >= (BRAND_MIN_ROWS if brand else MIN_ROWS)
+                and len(c['inspections']) >= (BRAND_MIN_INSPECTIONS if brand else MIN_INSPECTIONS))
+
     out = [
         (key, c) for key, c in clusters.items()
-        if len(c['rows']) >= MIN_ROWS and len(c['inspections']) >= MIN_INSPECTIONS
-        and dismissed.get(key, 0) < len(c['rows'])
+        if enough(key, c) and dismissed.get(key, 0) < len(c['rows'])
     ]
-    out.sort(key=lambda kc: len(kc[1]['rows']), reverse=True)
+    # Brands first, so they are never squeezed out of the batch the judge sees
+    out.sort(key=lambda kc: (is_brand(kc[0][1]), len(kc[1]['rows'])), reverse=True)
     return out
 
 
@@ -153,12 +163,15 @@ dictation. Each candidate below is a phrase the AI wrote that human clerks repea
 when proof-reading ("AI wrote X" -> "clerk made it Y").
 
 Classify each candidate:
-- "glossary": a consistent vocabulary fix that would be right in ANY inventory — a brand name,
-  a UK spelling, a trade/building term, a standard abbreviation. Safe to give the AI as a hint.
+- "glossary": a consistent vocabulary fix that would be right in ANY inventory — an appliance,
+  lock, boiler or fitting brand, a UK spelling, a trade/building term, a standard abbreviation.
+  Also the correct spelling of a COMPANY that keys are collected from or returned to (a client,
+  letting or estate agency): use kind "name". Safe to give the AI as a hint.
 - "rule": a formatting/structure convention (capitalisation style, punctuation, prefixes,
   wording style) — NOT vocabulary. Skip it.
 - "noise": specific to one property or a matter of taste/rewording, a number/colour/size/date
-  change, or a change in the opposite direction that makes no general sense. Skip it.
+  change, a private individual's name or an address, or a change in the opposite direction that
+  makes no general sense. Skip it.
 
 For "glossary" give the properly cased correct form in "correct" and the lowercase form the AI
 produced in "heard". Set "auto_replace" true ONLY if "heard" is clearly a non-word or
@@ -172,7 +185,7 @@ Candidates:
 
 Respond with strict JSON only, no markdown — an array with one object per candidate:
 [{{"idx": 0, "verdict": "glossary"|"rule"|"noise", "heard": "...", "correct": "...",
-   "kind": "brand"|"spelling"|"term", "auto_replace": false, "rationale": "<one sentence>"}}]"""
+   "kind": "brand"|"name"|"spelling"|"term", "auto_replace": false, "rationale": "<one sentence>"}}]"""
 
     client = anthropic.Anthropic(api_key=os.environ.get('ANTHROPIC_API_KEY'))
     message = client.messages.create(model=_MODEL, max_tokens=3000,
@@ -196,7 +209,7 @@ Respond with strict JSON only, no markdown — an array with one object per cand
             continue
         accepted.append({
             'idx': idx, 'heard': heard[:200].lower(), 'correct': correct[:200],
-            'kind': v.get('kind') if v.get('kind') in ('brand', 'spelling', 'term') else 'term',
+            'kind': v.get('kind') if v.get('kind') in ('brand', 'name', 'spelling', 'term') else 'term',
             'auto_replace': bool(v.get('auto_replace')),
             'rationale': str(v.get('rationale') or '')[:500],
         })

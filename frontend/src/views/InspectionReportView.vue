@@ -1,4 +1,5 @@
 <script setup>
+import { mergeExtraRows, setExtraRowField } from '../utils/fixedExtraRows'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '../composables/useToast'
@@ -1666,12 +1667,11 @@ function saveRoomItemOrder(roomId, orderedItems) {
 }
 
 // ── Extra rows (fixed sections) ───────────────────────────────────────
-function getExtra(sectionId) { return reportData.value[sectionId]?._extra ?? [] }
+function getExtra(sectionId) { return mergeExtraRows(reportData.value[sectionId]) }
 function setExtraField(sectionId, eid, field, value) {
   if (!reportData.value[sectionId]) reportData.value[sectionId] = {}
   if (!reportData.value[sectionId]._extra) reportData.value[sectionId]._extra = []
-  const row = reportData.value[sectionId]._extra.find(r => r._eid === eid)
-  if (row) row[field] = value
+  setExtraRowField(reportData.value[sectionId], eid, field, value)
   unsaved.value = true
 }
 function addExtraRow(sectionId, type) {

@@ -562,7 +562,18 @@ class _PDFBuilder:
         return str(iid) in ((self.rd.get(str(rid)) or {}).get('_hiddenItems', []) or [])
 
     def _extra(self, sid):
-        return (self.rd.get(str(sid)) or {}).get('_extra', []) or []
+        """Rows added to a fixed section. The phone keeps their values in report_data[sid][eid], the
+        web editor on the _extra entry itself; a value on the entry wins."""
+        data = self.rd.get(str(sid)) or {}
+        rows = []
+        for entry in data.get('_extra', []) or []:
+            row = dict(entry)
+            keyed = data.get(str(entry.get('_eid')))
+            for key, value in (keyed.items() if isinstance(keyed, dict) else []):
+                if value and not row.get(key):
+                    row[key] = value
+            rows.append(row)
+        return rows
 
     def _photos(self, sid, rid):
         return (self.rd.get(str(sid)) or {}).get(str(rid), {}).get('_photos', []) or []

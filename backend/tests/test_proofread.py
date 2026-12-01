@@ -5,9 +5,11 @@ from types import SimpleNamespace
 import pytest
 from flask_jwt_extended import create_access_token
 
-from models import ProofreadSuggestionLog, db
+from models import Inspection, ProofreadSuggestionLog, db
 import routes.transcribe as tr
 from learning.glossary_mining import build_candidates
+
+REAL_GLOSSARY_PROMPT = tr._glossary_prompt
 
 ITEMS = [
     {'id': '55', 'name': 'Floor', 'description': 'Grey vinyl', 'condition': 'Worn to entrence\nLight scuffing',
@@ -46,6 +48,41 @@ def test_sub_suggestion_and_unknown_kind_and_duplicates():
     out = tr._validate_proofread_suggestions([s, s, 'junk'], ITEMS)
     assert len(out) == 1 and out[0]['subId'] == 's1' and out[0]['kind'] == 'wording'
     assert tr._validate_proofread_suggestions(None, ITEMS) == []
+
+
+MOVE_ITEMS = [{'id': '60', 'name': 'Door', 'description': 'White painted door, scuffed to base',
+               'condition': '', 'subs': [{'id': 's2', 'description': 'Chrome handle, loose', 'condition': ''}]}]
+
+
+def move(**kw):
+    base = {'itemId': '60', 'subId': None, 'field': 'description', 'original': ', scuffed to base',
+            'kind': 'move_to_condition', 'reason': 'Condition wording'}
+    base.update(kw)
+    return base
+
+
+def test_move_takes_the_condition_text_from_the_snippet_not_the_model():
+    out = tr._validate_proofread_suggestions(
+        [move(suggested='Heavily damaged'), move(field='sub_label', subId='s2', original='loose')],
+        MOVE_ITEMS, allow_moves=True)
+    assert [(s['kind'], s['field'], s['suggested']) for s in out] == [
+        ('move_to_condition', 'description', 'Scuffed to base'),
+        ('move_to_condition', 'sub_label', 'Loose'),
+    ]
+
+
+@pytest.mark.parametrize('bad', [
+    move(original='scuffed to bas'),                 # cuts a word in half
+    move(original='chipped'),                        # not in the field
+    move(original=', '),                             # nothing left to move
+    move(field='condition', original='scuffed'),     # moves only come out of descriptions
+])
+def test_unsafe_moves_are_dropped(bad):
+    assert tr._validate_proofread_suggestions([bad], MOVE_ITEMS, allow_moves=True) == []
+
+
+def test_moves_are_dropped_unless_allowed():
+    assert tr._validate_proofread_suggestions([move(suggested='Scuffed to base')], MOVE_ITEMS) == []
 
 
 @pytest.fixture()
@@ -91,6 +128,26 @@ def test_proofread_tolerates_fences_and_chatter_around_the_json(client, monkeypa
     assert [s['original'] for s in r.get_json()['suggestions']] == ['entrence']
 
 
+@pytest.mark.parametrize('flags,expected', [
+    ({'supportsMoves': True}, 1),
+    ({}, 0),                                              # an older app build can't apply a move
+    ({'supportsMoves': True, 'isCheckOut': True}, 0),     # check-out descriptions are left alone
+])
+def test_proofread_offers_moves_only_to_apps_that_can_apply_them(client, monkeypatch, flags, expected):
+    seen = []
+    fake_anthropic(monkeypatch, json.dumps({'suggestions': [move()]}), seen)
+    r = client.http.post('/api/transcribe/proofread', headers=client.h, json={'items': MOVE_ITEMS, **flags})
+    assert len(r.get_json()['suggestions']) == expected
+    assert ('move_to_condition' in seen[0]['messages'][0]['content']) == bool(expected)
+
+
+def test_move_decisions_keep_their_kind(client):
+    client.http.post('/api/transcribe/proofread/decisions', headers=client.h, json={'decisions': [
+        {'field': 'description', 'kind': 'move_to_condition', 'original': ', scuffed', 'suggested': 'Scuffed',
+         'decision': 'accepted'}]})
+    assert ProofreadSuggestionLog.query.one().kind == 'move_to_condition'
+
+
 def test_proofread_empty_room_makes_no_ai_call(client, monkeypatch):
     monkeypatch.setattr(tr.anthropic, 'Anthropic', lambda **k: pytest.fail('should not call the model'))
     r = client.http.post('/api/transcribe/proofread', headers=client.h,
@@ -102,6 +159,44 @@ def test_proofread_bad_model_json_is_a_clean_error(client, monkeypatch):
     fake_anthropic(monkeypatch, 'not json at all')
     r = client.http.post('/api/transcribe/proofread', headers=client.h, json={'items': ITEMS})
     assert r.status_code == 500 and 'try again' in r.get_json()['error']
+
+
+FIXED_ITEMS = [
+    {'id': 'fs_6_0', 'name': 'Gas Meter', 'locationSerial': 'Located to hall cubpoard\nSerial Number: G4A1234'},
+    {'id': 'fs_5_1', 'name': 'Access at Check In', 'description': 'Keys collected from yellens estates\n1 x Yale key'},
+]
+
+
+def test_proofread_checks_fixed_section_fields(client, monkeypatch):
+    seen = []
+    fake_anthropic(monkeypatch, json.dumps({'suggestions': [
+        sug(itemId='fs_6_0', field='locationSerial', original='cubpoard', suggested='cupboard'),
+        sug(itemId='fs_6_0', field='locationSerial', original='G4A1234', suggested='G4B1234'),  # serial altered
+    ]}), seen)
+    r = client.http.post('/api/transcribe/proofread', headers=client.h,
+                         json={'sectionType': 'meter_readings', 'roomName': 'Meters', 'supportsMoves': True,
+                               'items': FIXED_ITEMS[:1]})
+    assert [s['suggested'] for s in r.get_json()['suggestions']] == ['cupboard']
+    prompt = seen[0]['messages'][0]['content']
+    assert 'locationSerial: ' in prompt and 'meter_readings' in prompt
+    assert 'move_to_condition' not in prompt
+
+
+def test_proofread_flags_a_misheard_client_name_even_if_the_model_misses_it(client, monkeypatch):
+    client.world['client'].company = 'Yellands Estates'
+    inspection = Inspection(property_id=client.world['property'].id, inspection_type='check_in')
+    db.session.add(inspection)
+    db.session.commit()
+    monkeypatch.setattr(tr, '_glossary_prompt', REAL_GLOSSARY_PROMPT)
+    monkeypatch.setattr(tr, '_load_glossary', lambda: {'rows': [], 'patterns': [], 'vocab': []})
+    seen = []
+    fake_anthropic(monkeypatch, '{"suggestions": []}', seen)
+    r = client.http.post('/api/transcribe/proofread', headers=client.h,
+                         json={'inspectionId': inspection.id, 'sectionType': 'keys',
+                               'items': FIXED_ITEMS[1:]})
+    [s] = r.get_json()['suggestions']
+    assert (s['original'], s['suggested'], s['reason']) == ('yellens estates', 'Yellands Estates', 'Client name')
+    assert '"Yellands Estates"' in seen[0]['messages'][0]['content']
 
 
 def test_decisions_are_stored_and_junk_skipped(client):

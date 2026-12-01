@@ -1,4 +1,5 @@
 <script setup>
+import { mergeExtraRows } from '../utils/fixedExtraRows'
 import { computed } from 'vue'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -63,7 +64,7 @@ function isItemHidden(roomId, itemId) {
   return props.reportData[roomId]?._hiddenItems?.includes(String(itemId)) ?? false
 }
 function getExtra(sectionId) {
-  return props.reportData[sectionId]?._extra ?? []
+  return mergeExtraRows(props.reportData[sectionId])
 }
 function getItemActions(roomId, itemId) {
   return props.reportData[roomId]?.[`_actions_${itemId}`] ?? []

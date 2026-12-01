@@ -4,10 +4,11 @@ import tempfile
 import base64
 import difflib
 import anthropic
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, g, has_app_context
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import db, TranscriptionUsage
+from models import db, TranscriptionUsage, Inspection
 from routes.inspections import _AS_INVENTORY_RE
+from routes import transcription_vocabulary as vocab
 
 transcribe_bp = Blueprint('transcribe', __name__)
 
@@ -113,6 +114,8 @@ _TRANSCRIPT_CORRECTIONS = [
     # affects meter readings and serial numbers read aloud digit-by-digit. Requires at
     # least two hyphens (three digits) so a genuine short range like "9-5" is untouched.
     (_re.compile(r'\b\d(?:-\d){2,}\b'),           lambda m: m.group(0).replace('-', '')),
+    # Appliance / fitting brands Whisper turns into non-words
+    *vocab.BRAND_MISHEARINGS,
 ]
 
 # ── Runtime glossary (learned from clerk proof-reading) ───────────────────
@@ -124,13 +127,13 @@ _TRANSCRIPT_CORRECTIONS = [
 import time as _time
 _GLOSSARY_TTL = 120
 _GLOSSARY_RETRY = 60
-_glossary_cache = {'at': 0.0, 'rows': [], 'patterns': []}
+_glossary_cache = {'at': 0.0, 'rows': [], 'patterns': [], 'vocab': []}
 _glossary_engine = None
 
 
 def _glossary_query_rows():
     from sqlalchemy import text as _text
-    q = _text("SELECT heard, correct, auto_replace FROM transcription_glossary "
+    q = _text("SELECT heard, correct, auto_replace, kind FROM transcription_glossary "
               "WHERE status = 'active' ORDER BY occurrences DESC, id LIMIT 100")
     try:
         return [tuple(r) for r in db.session.execute(q).fetchall()]
@@ -158,12 +161,14 @@ def _load_glossary():
         return _glossary_cache
     try:
         rows = _glossary_query_rows()
-        _glossary_cache['rows'] = [
-            (_clean_glossary_term(h), _clean_glossary_term(c), bool(a)) for h, c, a in rows
-            if _clean_glossary_term(h) and _clean_glossary_term(c)
-        ]
+        cleaned = [(_clean_glossary_term(h), _clean_glossary_term(c), bool(a), k) for h, c, a, k in rows]
+        cleaned = [r for r in cleaned if r[0] and r[1]]
+        _glossary_cache['rows'] = [(h, c, a) for h, c, a, _k in cleaned]
+        # Approved brand and name spellings also prime Whisper itself
+        _glossary_cache['vocab'] = list(dict.fromkeys(c for _h, c, _a, k in cleaned if k in ('brand', 'name')))
+        # Word-boundary lookarounds, so a heard form that ends in punctuation still matches
         _glossary_cache['patterns'] = [
-            (_re.compile(r'' + _re.escape(h) + r'', _re.I), c)
+            (_re.compile(r'(?<!\w)' + _re.escape(h) + r'(?!\w)', _re.I), c)
             for h, c, a in _glossary_cache['rows'] if a
         ]
         _glossary_cache['at'] = now
@@ -177,14 +182,63 @@ def invalidate_glossary_cache():
     _glossary_cache['at'] = 0.0
 
 
+# ── Per-request context: which inspection and section is being dictated ──────
+def _inspection_names(inspection_id) -> list:
+    """The client's company and contact name for an inspection; [] if it can't be looked up."""
+    if not inspection_id:
+        return []
+    try:
+        inspection = db.session.get(Inspection, int(inspection_id))
+        client = inspection.property.client if inspection and inspection.property else None
+        if not client:
+            return []
+        names = (' '.join(str(n or '').split()) for n in (client.company, client.name))
+        return list(dict.fromkeys(n for n in names if n))
+    except Exception as e:
+        print(f'[transcribe] client name lookup failed: {e!r}')
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        return []
+
+
+def _set_transcription_context(inspection_id=None, section_type: str = '', section_name: str = ''):
+    """Call once per request, before transcribing: every prompt and correction reads it."""
+    g.transcription_context = {
+        'names': _inspection_names(inspection_id),
+        'section_type': section_type, 'section_name': section_name,
+    }
+
+
+def _transcription_context() -> dict:
+    return getattr(g, 'transcription_context', {}) if has_app_context() else {}
+
+
+def _correct_names_in(value):
+    """Client-name spelling applied to every string of an AI fill."""
+    names = _transcription_context().get('names')
+    if not names:
+        return value
+    if isinstance(value, str):
+        return vocab.correct_names(value, names)
+    if isinstance(value, list):
+        return [_correct_names_in(v) for v in value]
+    if isinstance(value, dict):
+        return {k: v if k == '_sid' else _correct_names_in(v) for k, v in value.items()}
+    return value
+
+
 def _glossary_prompt() -> str:
-    """Prompt fragment appended to the UK spelling rule in every fill prompt."""
+    """Prompt fragment appended to the UK spelling rule in every fill prompt: brand names, this
+    inspection's client names, and the approved learned vocabulary."""
+    out = vocab.BRAND_RULE + vocab.names_rule(_transcription_context().get('names'))
     rows = _load_glossary()['rows']
-    if not rows:
-        return ''
-    terms = '; '.join(f'"{c}" not "{h}"' for h, c, _a in rows[:60])
-    return (' LEARNED VOCABULARY (approved corrections from clerk proof-reading — '
-            'always use the correct form): ' + terms + '.')
+    if rows:
+        terms = '; '.join(f'"{c}" not "{h}"' for h, c, _a in rows[:60])
+        out += (' LEARNED VOCABULARY (approved corrections from clerk proof-reading — '
+                'always use the correct form): ' + terms + '.')
+    return out
 
 
 def _correct_transcript(text: str) -> str:
@@ -192,8 +246,8 @@ def _correct_transcript(text: str) -> str:
     for pattern, replacement in _TRANSCRIPT_CORRECTIONS:
         text = pattern.sub(replacement, text)
     for pattern, replacement in _load_glossary()['patterns']:
-        text = pattern.sub(replacement, text)
-    return text
+        text = pattern.sub(lambda _m, r=replacement: r, text)
+    return vocab.correct_names(text, _transcription_context().get('names'))
 
 
 # ── Inspection vocabulary dictionaries ────────────────────────────────────
@@ -718,6 +772,7 @@ def _whisper_transcribe(audio_bytes: bytes, mime_type: str) -> tuple[str, float]
         tmp.write(audio_bytes)
         tmp_path = tmp.name
 
+    context = _transcription_context()
     try:
         with open(tmp_path, 'rb') as f:
             response = client.audio.transcriptions.create(
@@ -725,19 +780,10 @@ def _whisper_transcribe(audio_bytes: bytes, mime_type: str) -> tuple[str, float]
                 file=f,
                 language='en',
                 response_format='verbose_json',
-                prompt=(
-                    'UK property inventory inspection dictation. '
-                    'Speaker describes item appearance and condition. '
-                    'Key vocabulary: serial number, skirting board, coving, architrave, '
-                    'induction hob, extractor fan, UPVC, double glazed, thermostatic, TRV, '
-                    'fair wear and tear, in good order, in fair order, in poor order. '
-                    'Commands to preserve exactly: '
-                    '"Please Delete", "Add sub item", '
-                    '"Additional item", "Add additional item", "Return to", '
-                    '"Amend description", "Amend condition", '
-                    '"Add to description", "Add to condition", "Amend", "Add". '
-                    'Transcribe all words accurately, including technical property terms.'
-                )
+                prompt=vocab.build_whisper_prompt(
+                    context.get('section_type', ''), context.get('section_name', ''),
+                    learned=_load_glossary()['vocab'], names=context.get('names', []),
+                ),
             )
         raw_transcript = str(response.text).strip()
         duration_seconds = float(response.duration or 0)
@@ -1247,6 +1293,7 @@ def transcribe_item():
         return jsonify({'error': 'Invalid base64 audio data'}), 400
 
     try:
+        _set_transcription_context(data.get('inspectionId'), section_type, room_name)
         raw_transcript, audio_secs = _whisper_transcribe(audio_bytes, mime_type)
 
         if not raw_transcript:
@@ -1260,6 +1307,7 @@ def transcribe_item():
         # content for the tapped item, same as before this existed).
         if _RETURN_TO_RE.match(raw_transcript) and all_items:
             resolved, resolved_msg = _claude_resolve_return_to(raw_transcript, all_items, room_name)
+            resolved = _correct_names_in(resolved)
             try:
                 usage = TranscriptionUsage(
                     call_type     = 'item',
@@ -1332,6 +1380,7 @@ def transcribe_item():
             filled = _strip_unspoken_fabrication({'_item': filled}, transcript).get('_item', filled)
             if is_check_out:
                 filled = _strip_trailing_full_stops({'_item': filled}).get('_item', filled)
+            filled = _correct_names_in(filled)
 
         # Log usage
         try:
@@ -3977,6 +4026,8 @@ def transcribe_room():
     if not os.environ.get('ANTHROPIC_API_KEY'):
         return jsonify({'error': 'ANTHROPIC_API_KEY not configured on server'}), 503
 
+    _set_transcription_context(inspection_id, section_type, section_name)
+
     # Transcribe each clip with Whisper, collect actual durations
     transcripts = []
     total_audio_secs = 0.0
@@ -4039,6 +4090,7 @@ def transcribe_room():
             filled, fill_msg = _claude_fill_fixed_section(full_transcript, section_name, section_type, items, is_check_out)
             if is_check_out:
                 filled = _strip_trailing_full_stops(filled)
+        filled = _correct_names_in(filled)
     except Exception as e:
         print(f'[transcribe/room] claude error: {e}')
         return jsonify({'error': f'AI fill error: {str(e)}'}), 500
@@ -4799,8 +4851,14 @@ CRITICAL JSON FORMATTING:
 
 _PROOFREAD_MODEL = 'claude-sonnet-4-6'
 _PROOFREAD_KINDS = ('spelling', 'mistranscription', 'grammar', 'wording')
-_PROOFREAD_FIELDS = ('description', 'condition', 'sub_label', 'sub_cond')
+# Item fields: rooms use the first two; fixed sections (meters, keys, alarms ...) use any of these
+_PROOFREAD_ITEM_FIELDS = ('description', 'condition', 'locationSerial', 'notes', 'cleanlinessNotes')
+_PROOFREAD_FIELDS = (*_PROOFREAD_ITEM_FIELDS, 'sub_label', 'sub_cond')
 _PROOFREAD_MAX_SUGGESTIONS = 40
+# Condition wording found in a description box. Not a text correction: the app takes `original` out
+# of the description and adds `suggested` to the condition. Only sent to apps that ask for it.
+_PROOFREAD_MOVE = 'move_to_condition'
+_PROOFREAD_MOVE_FIELDS = ('description', 'sub_label')
 
 
 def _proofread_field_text(items: list) -> dict:
@@ -4810,7 +4868,7 @@ def _proofread_field_text(items: list) -> dict:
         iid = str(it.get('id') or '')
         if not iid:
             continue
-        for field in ('description', 'condition'):
+        for field in _PROOFREAD_ITEM_FIELDS:
             val = it.get(field)
             if isinstance(val, str) and val.strip():
                 out[(iid, None, field)] = val
@@ -4825,12 +4883,30 @@ def _proofread_field_text(items: list) -> dict:
     return out
 
 
-def _validate_proofread_suggestions(raw, items: list) -> list:
+def _moved_condition_text(snippet: str) -> str:
+    """A snippet cut from a description, tidied to stand on its own line in the condition box.
+    Derived from the clerk's words, never from the model, so nothing can be reworded or added."""
+    text = _re.sub(r'^[\s,;:.\-–—]+|[\s,;:.\-–—]+$', '', snippet)
+    text = _re.sub(r'^(?:and|but|with)\b\s*', '', text, flags=_re.I)
+    return text[:1].upper() + text[1:]
+
+
+def _cuts_a_word(text: str, snippet: str) -> bool:
+    """True if the first occurrence of snippet starts or ends in the middle of a word."""
+    start = text.index(snippet)
+    end = start + len(snippet)
+    return any(0 < i < len(text) and text[i - 1].isalnum() and text[i].isalnum() for i in (start, end))
+
+
+def _validate_proofread_suggestions(raw, items: list, allow_moves: bool = False) -> list:
     """
     Keep only suggestions that are safe to show: the `original` snippet must
     literally occur in the field it points at (so the app can apply it with a
     plain replace and the model cannot invent text), it must actually change
     something, and it must not add, drop or alter any number.
+
+    A move_to_condition must cut whole words from a description field; the text
+    it adds to the condition is derived from that snippet here.
     """
     if not isinstance(raw, list):
         return []
@@ -4845,24 +4921,41 @@ def _validate_proofread_suggestions(raw, items: list) -> list:
         field = sug.get('field')
         original = sug.get('original')
         suggested = sug.get('suggested')
+        is_move = sug.get('kind') == _PROOFREAD_MOVE
+        if is_move:
+            if not allow_moves or field not in _PROOFREAD_MOVE_FIELDS or not isinstance(original, str):
+                continue
+            suggested = _moved_condition_text(original)
+            if not suggested:
+                continue
         if field not in _PROOFREAD_FIELDS or not isinstance(original, str) or not isinstance(suggested, str):
             continue
-        if field in ('description', 'condition'):
+        if field in _PROOFREAD_ITEM_FIELDS:
             sub_id = None
         elif not sub_id:
             continue
         text = fields.get((item_id, sub_id, field))
         if text is None or not original.strip() or original not in text:
             continue
-        if len(original) > 200 or len(suggested) > 200 or original == suggested:
+        if is_move:
+            if len(original) > 500 or _cuts_a_word(text, original):
+                continue
+        elif len(original) > 200 or len(suggested) > 200 or original == suggested:
             continue
         if sorted(_re.findall(r'\d+', original)) != sorted(_re.findall(r'\d+', suggested)):
             continue
-        key = (item_id, sub_id, field, original)
+        # Serial numbers mix letters and digits: any word with a digit in it must be untouched
+        if field == 'locationSerial' and (sorted(_re.findall(r'\w*\d\w*', original))
+                                          != sorted(_re.findall(r'\w*\d\w*', suggested))):
+            continue
+        key = (item_id, sub_id, field, original, is_move)
         if key in seen:
             continue
         seen.add(key)
-        kind = sug.get('kind') if sug.get('kind') in _PROOFREAD_KINDS else 'wording'
+        if is_move:
+            kind = _PROOFREAD_MOVE
+        else:
+            kind = sug.get('kind') if sug.get('kind') in _PROOFREAD_KINDS else 'wording'
         out.append({
             'id': f'{item_id}|{sub_id or ""}|{field}|{n}',
             'itemId': item_id,
@@ -4879,6 +4972,22 @@ def _validate_proofread_suggestions(raw, items: list) -> list:
     return out
 
 
+def _vocabulary_suggestions(items: list, names: list) -> list:
+    """Misspelt client names and brands found without the AI, so they are flagged every time."""
+    out = []
+    for (item_id, sub_id, field), text in _proofread_field_text(items).items():
+        found = ([(c, 'Client name') for c in vocab.find_name_corrections(text, names)]
+                 + [(c, 'Brand name') for c in vocab.find_brand_corrections(text)])
+        for (start, end, correct), reason in found:
+            original = text[start:end]
+            out.append({
+                'itemId': item_id, 'subId': sub_id, 'field': field,
+                'original': original, 'suggested': correct, 'reason': reason,
+                'kind': 'spelling' if original.lower() == correct.lower() else 'mistranscription',
+            })
+    return out
+
+
 @transcribe_bp.route('/proofread', methods=['POST'])
 @jwt_required()
 def proofread_room():
@@ -4890,6 +4999,8 @@ def proofread_room():
       "inspectionId": 123,
       "roomName": "Kitchen",
       "isCheckOut": false,
+      "supportsMoves": true,
+      "sectionType": "room",          // or a fixed-section type: keys, meter_readings ...
       "items": [
         {"id": "55", "name": "Floor", "description": "Grey vinyl", "condition": "Worn to entrence",
          "subs": [{"id": "s1", "description": "Silver threshold", "condition": "Light scratching"}]}
@@ -4897,7 +5008,9 @@ def proofread_room():
     }
 
     Response JSON: {"suggestions": [{id, itemId, subId, itemName, field, original, suggested, kind, reason}]}
-    field is description | condition | sub_label | sub_cond; original/suggested are snippets.
+    field is one of _PROOFREAD_FIELDS; original/suggested are snippets.
+    With supportsMoves (and not a check-out) there may also be kind "move_to_condition": cut
+    `original` from the description/sub_label and add `suggested` to that item's condition.
     """
     data = request.get_json() or {}
     items = data.get('items') or []
@@ -4913,8 +5026,8 @@ def proofread_room():
     for it in items:
         iid = str(it.get('id') or '')
         lines.append(f'ITEM id={iid} name={json.dumps(it.get("name") or "")}')
-        for field in ('description', 'condition'):
-            if (it.get(field) or '').strip():
+        for field in _PROOFREAD_ITEM_FIELDS:
+            if str(it.get(field) or '').strip():
                 lines.append(f'  {field}: {json.dumps(it[field])}')
         for sub in it.get('subs') or []:
             sid = str(sub.get('id') or '')
@@ -4924,12 +5037,38 @@ def proofread_room():
             if (sub.get('condition') or '').strip():
                 lines.append(f'    sub_cond: {json.dumps(sub["condition"])}')
 
+    section_type = str(data.get('sectionType') or 'room')[:40]
+    is_fixed = section_type != 'room'
+    _set_transcription_context(inspection_id, section_type, room_name)
+
+    # Check-out descriptions are inherited from the check-in report, so they are left where they are;
+    # fixed sections have no description / condition split to repair.
+    allow_moves = bool(data.get('supportsMoves')) and not data.get('isCheckOut') and not is_fixed
+    fixed_note = f"""
+This is not a room but the report's "{section_type}" section (meter readings, keys, alarms, safety or
+cleaning). "locationSerial" is a meter's location and serial number. Look especially for mis-heard
+key types and lock brands, meter locations, and names of people or companies keys came from or went
+to. Never alter a serial number or reading.""" if is_fixed else ''
+    move_rule = f"""
+- "{_PROOFREAD_MOVE}": CONDITION wording sitting in a description or sub_label. A description says what
+  the item IS (type, material, colour, finish, make, size, quantity, fittings). A condition says what STATE
+  it is in: wear, damage, marks, stains, scratches, chips, cracks, dirt, cleanliness, missing or loose
+  parts, working order or test results ("Good order", "Light scuffing to base", "Limescale to tap").
+  "original" is the whole condition phrase, including where it is ("scratched to left edge"), copied exactly.
+  Leave out the words that describe the item, so what remains still reads as a description. Do not rephrase
+  it and do not give "suggested". Use one entry for each separate condition phrase.
+  NOT a condition: finishes and styles ("distressed oak effect", "crackle glaze", "frosted glass",
+  "brushed chrome"), and notes such as "serial number not seen".""" if allow_moves else ''
+    move_example = (f', {{"itemId": "...", "subId": null, "field": "description", '
+                    f'"original": "scuffed to base", "kind": "{_PROOFREAD_MOVE}", "reason": "Condition wording"}}'
+                    ) if allow_moves else ''
+
     prompt = f"""You are proof-reading one room of a UK property inventory / check-in / check-out report.
 The text was dictated by a clerk, transcribed by speech-to-text, then tidied by AI, so it may contain
 mis-heard words, misspellings and the odd grammar slip. A human clerk will accept or dismiss each of your
 suggestions, so only raise things you are confident about.
 
-ROOM: {json.dumps(room_name)}
+ROOM: {json.dumps(room_name)}{fixed_note}
 
 REPORT TEXT (each field is a JSON string):
 {chr(10).join(lines)}
@@ -4941,7 +5080,7 @@ WHAT TO FLAG (kind):
 - "grammar": a clear grammatical error (wrong agreement, doubled word, missing word that makes it unreadable).
 - "wording": inconsistent wording within this room - the same thing named or phrased two different ways
   across items (e.g. "wardrobe" vs "wardrobes" for one fitting, "Good order" vs "Good condition" style drift),
-  or wording that is confusing. Suggest aligning to the dominant or clearer form.
+  or wording that is confusing. Suggest aligning to the dominant or clearer form.{move_rule}
 
 HOUSE STYLE - do NOT flag any of these, they are intentional:
 - Terse inventory fragments rather than full sentences ("Worn to edges", "Light scratching to top").
@@ -4954,11 +5093,11 @@ RULES:
 - "original" must be copied EXACTLY (same case and spacing) from a single field's text, as short as possible
   (usually one to four words). "suggested" is what that snippet should become.
 - One suggestion per distinct problem. If nothing needs changing, return an empty list. Most rooms need few or none.
-- "field" is one of: description, condition, sub_label, sub_cond. For sub_label/sub_cond include "subId".
+- "field" is one of: {", ".join(_PROOFREAD_FIELDS)}. For sub_label/sub_cond include "subId".
 - "reason" is a few words a clerk can read at a glance.
 
 Return ONLY JSON, no markdown:
-{{"suggestions": [{{"itemId": "...", "subId": null, "field": "condition", "original": "entrence", "suggested": "entrance", "kind": "spelling", "reason": "Misspelt"}}]}}"""
+{{"suggestions": [{{"itemId": "...", "subId": null, "field": "condition", "original": "entrence", "suggested": "entrance", "kind": "spelling", "reason": "Misspelt"}}{move_example}]}}"""
 
     client = anthropic.Anthropic(api_key=os.environ.get('ANTHROPIC_API_KEY'))
     try:
@@ -4986,8 +5125,10 @@ Return ONLY JSON, no markdown:
         print(f'[proofread] JSON parse error (stop_reason={getattr(message, "stop_reason", None)}): {raw[:300]}')
         return jsonify({'error': 'AI returned an invalid response — please try again'}), 500
 
+    from_model = parsed.get('suggestions') if isinstance(parsed, dict) else None
     suggestions = _validate_proofread_suggestions(
-        parsed.get('suggestions') if isinstance(parsed, dict) else None, items)
+        _vocabulary_suggestions(items, _transcription_context()['names'])
+        + (from_model if isinstance(from_model, list) else []), items, allow_moves)
 
     try:
         db.session.add(TranscriptionUsage(
@@ -5033,7 +5174,7 @@ def proofread_decisions():
             room=str(d.get('room') or '')[:255] or None,
             item_name=str(d.get('itemName') or '')[:255] or None,
             field=str(d.get('field') or '')[:30] or 'condition',
-            kind=d.get('kind') if d.get('kind') in _PROOFREAD_KINDS else 'wording',
+            kind=d.get('kind') if d.get('kind') in (*_PROOFREAD_KINDS, _PROOFREAD_MOVE) else 'wording',
             original=original[:500],
             suggested=suggested[:500],
             decision=d['decision'],

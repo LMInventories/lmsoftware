@@ -366,11 +366,43 @@ def _check_and_alert_email_failures():
 
 # ── Clerk daily summary logic ────────────────────────────────────────────────
 
+ADMIN_TASK_ROLES = ('admin', 'manager')
+ADMIN_TASK_WINDOW_DAYS = 7
+_ADMIN_TASK_TYPES = ('check_in', 'inventory', 'check_out')
+
+
+def _admin_tasks_for(user, sheet_date):
+    """
+    Check In/Outs this admin/manager still has to arrange with the tenant: their own
+    not-yet-started jobs from the sheet's date up to 7 days later (inclusive) that haven't
+    been marked "confirmed with tenant". Returns [(inspection, property)], soonest first.
+    """
+    start = datetime.combine(sheet_date, datetime.min.time())
+    end = start + timedelta(days=ADMIN_TASK_WINDOW_DAYS + 1)
+    rows = (
+        Inspection.query
+        .filter(
+            Inspection.inspector_id == user.id,
+            Inspection.conduct_date >= start,
+            Inspection.conduct_date < end,
+            Inspection.inspection_type.in_(_ADMIN_TASK_TYPES),
+            Inspection.status.in_(['created', 'assigned']),
+            Inspection.tenant_confirmed.is_(False),
+            Inspection.pdf_import.is_(False),
+        )
+        .order_by(Inspection.conduct_date.asc(), Inspection.id.asc())
+        .all()
+    )
+    return [(i, i.property) for i in rows]
+
+
 def _send_all_clerk_summaries():
     """Send every assignee (any role) their next-day schedule."""
     from routes.email_service import send_clerk_daily_summary
     tomorrow = date.today() + timedelta(days=1)
     # Anyone with a job assigned tomorrow gets a schedule — clerks, managers, admins, whoever.
+    # Admins/managers also get one on days with no jobs if they still have a Check In/Out to
+    # arrange with the tenant (the "Admin tasks" reminder), until it's marked confirmed.
     clerks   = User.query.filter(User.id.in_(
         db.session.query(Inspection.inspector_id).filter(
             Inspection.inspector_id.isnot(None),
@@ -378,6 +410,8 @@ def _send_all_clerk_summaries():
             Inspection.status.notin_(['cancelled']),
         )
     )).all()
+    seen = {c.id for c in clerks}
+    clerks += [u for u in User.query.filter(User.role.in_(ADMIN_TASK_ROLES)).all() if u.id not in seen]
     sent     = 0
     errors   = []
 
@@ -407,8 +441,9 @@ def _send_all_clerk_summaries():
             .order_by(Inspection.conduct_time_preference)
             .all()
         )
-        if not inspections:
-            continue  # no work tomorrow — don't send empty email
+        admin_tasks = _admin_tasks_for(clerk, tomorrow) if clerk.role in ADMIN_TASK_ROLES else []
+        if not inspections and not admin_tasks:
+            continue  # nothing tomorrow and nothing to arrange — don't send an empty email
 
         tuples = []
         for insp in inspections:
@@ -416,7 +451,8 @@ def _send_all_clerk_summaries():
             client = prop.client if prop else None
             tuples.append((insp, prop, client))
 
-        ok, err = send_clerk_daily_summary(clerk, tuples, heads_up_property_ids=heads_up_property_ids)
+        ok, err = send_clerk_daily_summary(clerk, tuples, heads_up_property_ids=heads_up_property_ids,
+                                           admin_tasks=admin_tasks, sheet_date=tomorrow)
         if ok:
             sent += 1
         else:

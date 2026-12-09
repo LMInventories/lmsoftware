@@ -350,6 +350,15 @@ def _setup_database():
             _alter_column(f"inspections.{_col}",
                           f"ALTER TABLE inspections ADD COLUMN {_col} {_ddl}")
 
+    # inspections.tenant_confirmed — Check In/Out arranged with the tenant
+    if not column_exists('inspections', 'tenant_confirmed'):
+        default = "0" if _is_sqlite() else "FALSE"
+        _alter_column("inspections.tenant_confirmed",
+                      f"ALTER TABLE inspections ADD COLUMN tenant_confirmed BOOLEAN NOT NULL DEFAULT {default}")
+    if not column_exists('inspections', 'tenant_confirmed_at'):
+        _alter_column("inspections.tenant_confirmed_at",
+                      "ALTER TABLE inspections ADD COLUMN tenant_confirmed_at TIMESTAMP")
+
     # inspections.calendar_event_id — Google Calendar event ID stored after push
     if not column_exists('inspections', 'calendar_event_id'):
         _alter_column("inspections.calendar_event_id",

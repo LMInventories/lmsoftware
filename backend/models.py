@@ -208,6 +208,10 @@ class Inspection(db.Model):
     confirmed    = db.Column(db.Boolean, default=False, nullable=False)
     confirmed_at = db.Column(db.DateTime, nullable=True)
     client_booked = db.Column(db.Boolean, default=False, nullable=False)
+    # Check In/Out arranged with the tenant. Separate from `confirmed` (the client booking
+    # confirmation): this one silences the job-sheet "Admin tasks" reminder.
+    tenant_confirmed    = db.Column(db.Boolean, default=False, nullable=False)
+    tenant_confirmed_at = db.Column(db.DateTime, nullable=True)
     # Digitized historical paper record (see PdfImportModal.vue) — a backdated
     # reference inspection, not a billable job. Must never sync to Google
     # Sheets/Calendar, even after a later edit touches a normally-synced field.
@@ -256,6 +260,8 @@ class Inspection(db.Model):
             'confirmed':               self.confirmed,
             'confirmed_at':            self.confirmed_at.isoformat() if self.confirmed_at else None,
             'client_booked':           self.client_booked,
+            'tenant_confirmed':        self.tenant_confirmed,
+            'tenant_confirmed_at':     self.tenant_confirmed_at.isoformat() if self.tenant_confirmed_at else None,
             'created_at':              self.created_at.isoformat() if self.created_at else None,
             'updated_at':              self.updated_at.isoformat() if self.updated_at else None,
         }

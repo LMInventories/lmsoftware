@@ -467,7 +467,38 @@ def send_booking_confirmation_to_client(inspection, client, property_obj):
 
 # ── 2. Clerk daily summary ───────────────────────────────────────────────────
 
-def send_clerk_daily_summary(clerk, inspections_tomorrow, heads_up_property_ids=None):
+def _admin_tasks_html(admin_tasks, sheet_date):
+    """The small "Admin tasks" block under the job list: Check In/Outs still to arrange with the tenant."""
+    if not admin_tasks:
+        return ''
+    items = ''
+    for insp, prop in admin_tasks:
+        kind = 'Check Out' if getattr(insp, 'inspection_type', '') == 'check_out' else 'Check In'
+        when = getattr(insp, 'conduct_date', None)
+        days = (when.date() - sheet_date).days if when and sheet_date else None
+        rel = {0: 'same day', 1: '+1 day'}.get(days, f'+{days} days') if days is not None else ''
+        addr = (getattr(prop, 'address', '') or '—') if prop else '—'
+        items += (
+            '<tr><td style="padding:6px 0;border-top:1px solid #e2e8f0;font-family:Arial,Helvetica,sans-serif;'
+            'font-size:13px;color:#334155;">'
+            f'<strong>Arrange {kind}</strong> &mdash; {addr}<br/>'
+            f'<span style="color:#64748b;">{_fmt_date(when)}{" (" + rel + ")" if rel else ""}</span>'
+            '</td></tr>\n'
+        )
+    return (
+        '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" '
+        'style="margin:24px 0 0;border:1px solid #e2e8f0;border-radius:6px;background-color:#ffffff;">'
+        '<tr><td style="padding:10px 14px;">'
+        '<p style="margin:0 0 4px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:bold;color:#1e293b;">Admin tasks</p>'
+        '<p style="margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#64748b;">'
+        'Jobs in your name in the next 7 days not yet confirmed with the tenant.</p>'
+        f'<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">{items}</table>'
+        '</td></tr></table>\n'
+    )
+
+
+def send_clerk_daily_summary(clerk, inspections_tomorrow, heads_up_property_ids=None, admin_tasks=None,
+                             sheet_date=None):
     """
     Send a clerk their work summary for the following day.
     inspections_tomorrow: list of (inspection, property, client) tuples, sorted by time.
@@ -489,6 +520,12 @@ def send_clerk_daily_summary(clerk, inspections_tomorrow, heads_up_property_ids=
         d = getattr(inspections_tomorrow[0][0], 'conduct_date', None) or \
             getattr(inspections_tomorrow[0][0], 'scheduled_date', None)
         date_str = _fmt_date(d)
+        sheet_day = d.date() if d else None
+    else:
+        # No jobs that day (admin-tasks-only sheet): the caller says which day the sheet is for.
+        sheet_day = sheet_date
+        if sheet_date:
+            date_str = _fmt_date(datetime.combine(sheet_date, datetime.min.time()))
 
     count = len(inspections_tomorrow)
     rows_html = ''
@@ -557,18 +594,24 @@ def send_clerk_daily_summary(clerk, inspections_tomorrow, heads_up_property_ids=
             + '</table>\n'
         )
 
-    no_jobs = '<p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#94a3b8;font-style:italic;">No inspections scheduled for tomorrow.</p>' if not count else ''
+    no_jobs = ''
 
     body = (
         f'''<p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:bold;color:#1e293b;">Your Work Summary for {date_str}</p>'''
         f'''<p style="margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#475569;">Hi {clerk.name},</p>'''
-        f'''<p style="margin:0 0 20px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#475569;">Here is your schedule for tomorrow &mdash; <strong>{count} inspection{'s' if count != 1 else ''}</strong>.</p>'''
+        + (f'''<p style="margin:0 0 20px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#475569;">Here is your schedule for tomorrow &mdash; <strong>{count} inspection{'s' if count != 1 else ''}</strong>.</p>'''
+           if count else
+           '''<p style="margin:0 0 20px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#475569;">You have no inspections tomorrow, but there are jobs still to arrange below.</p>''')
         + rows_html
         + no_jobs
+        + _admin_tasks_html(admin_tasks, sheet_day)
         + '''<p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#475569;">If anything looks incorrect, please contact the office.</p>'''
     )
 
-    subject = f'Your Schedule for {date_str} — {count} inspection{"s" if count != 1 else ""}'
+    if count:
+        subject = f'Your Schedule for {date_str} — {count} inspection{"s" if count != 1 else ""}'
+    else:
+        subject = f'Admin tasks for {date_str} — {len(admin_tasks or [])} to arrange'
     return _send(SMTP_FROM, clerk.email, subject, _wrap(body, subject))
 
 

@@ -39,6 +39,12 @@ _FALLBACK = "I couldn't work out what to change — try giving the inspection re
 # keyed to the template's sections/items.
 _TEMPLATE_CHANGE_STATUSES = ('created', 'assigned')
 
+# "Scheduled" = booked and not yet started. Only these can be postponed (date removed).
+_POSTPONE_STATUSES = ('created', 'assigned')
+
+# Inspection types that get arranged with the tenant (and so can be "confirmed with tenant").
+_TENANT_CONFIRM_TYPES = ('check_in', 'inventory', 'check_out')
+
 _EMAIL_RE = re.compile(r'^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$')
 
 _READ_TOOLS = ('search_inspections', 'get_inspection', 'get_schedule')
@@ -148,7 +154,8 @@ def list_templates(user, inspection_type: str):
 def propose_change(user, ctx: ChangeContext, inspection_id: int, conduct_date: str = '',
                    conduct_time: str = '', clerk_name: str = '', unassign_clerk: bool = False,
                    template_name: str = '', reference_number: str = '', tenant_email: str = '',
-                   key_location: str = '', internal_notes: str = '', override_availability: bool = False):
+                   key_location: str = '', internal_notes: str = '', override_availability: bool = False,
+                   postpone: bool = False, tenant_confirmed: bool | None = None):
     from routes.telegram_intent import (TEMPLATELESS_TYPES, format_time_preference,
                                         normalize_time_preference)
     from services.availability import clerk_conflict
@@ -158,6 +165,33 @@ def propose_change(user, ctx: ChangeContext, inspection_id: int, conduct_date: s
         return {'error': 'Inspection not found.'}
     if insp.status == 'complete':
         return {'error': 'That inspection is complete, so it can no longer be changed from here.'}
+
+    if postpone:
+        # Limbo = no date. Only a booked job that hasn't been started can be put there.
+        if insp.status not in _POSTPONE_STATUSES or not insp.conduct_date:
+            return {'error': 'Only a scheduled inspection (booked with a date, not yet started) can be '
+                             'postponed.' + (' This one has no date already.' if not insp.conduct_date else
+                                             f' This one is "{insp.status}".')}
+        if conduct_date or conduct_time:
+            return {'error': 'Postponing removes the date. To move it to a new date instead, '
+                             'give conduct_date without postpone.'}
+        payload = {'conduct_date': None, 'conduct_time_preference': None, 'scheduled_date': None}
+        lines = [f"Postponed — no date (was {insp.conduct_date.strftime('%a %d %b %Y')})"]
+        if insp.tenant_confirmed:
+            lines.append('Tenant confirmation cleared (it was for the old date)')
+        if insp.inspector:
+            lines.append(f'Clerk stays {insp.inspector.name}')
+        ctx.pending = {
+            'id': secrets.token_hex(3),
+            'inspection_id': insp.id,
+            'label': _insp_label(insp),
+            'payload': payload,
+            'lines': lines,
+            'warnings': [],
+        }
+        return {'status': 'awaiting_confirmation',
+                'note': 'A Confirm/Cancel card is being shown to the user. Do NOT say the change is done; '
+                        'at most add one short sentence.'}
 
     payload, lines = {}, []
     new_date = insp.conduct_date.date() if insp.conduct_date else None
@@ -204,6 +238,15 @@ def propose_change(user, ctx: ChangeContext, inspection_id: int, conduct_date: s
             return err
         payload['template_id'] = tpl.id
         lines.append(f'Template: {tpl.name}')
+    if tenant_confirmed is not None:
+        if tenant_confirmed and insp.inspection_type not in _TENANT_CONFIRM_TYPES:
+            return {'error': 'Tenant confirmation only applies to check ins and check outs.'}
+        if tenant_confirmed and not (new_date or insp.conduct_date):
+            return {'error': 'This inspection has no date yet — set one before confirming it with the tenant.'}
+        payload['tenant_confirmed'] = bool(tenant_confirmed)
+        lines.append('Check In/Out confirmed with tenant: ' + ('Yes' if tenant_confirmed else 'No'))
+    elif conduct_date and insp.tenant_confirmed and new_date != (insp.conduct_date.date() if insp.conduct_date else None):
+        lines.append('Tenant confirmation will reset (new date) — re-confirm once arranged')
     if reference_number:
         payload['reference_number'] = reference_number.strip()
         lines.append(f'Reference: {reference_number.strip()}')
@@ -296,6 +339,12 @@ _TOOLS = [t for t in lookup.LOOKUP_TOOLS if t['name'] in _READ_TOOLS] + [
             'internal_notes': {'type': 'string'},
             'override_availability': {'type': 'boolean',
                                       'description': 'Only after the user explicitly chose to override an unavailable clerk'},
+            'tenant_confirmed': {'type': 'boolean',
+                                 'description': 'true = the Check In/Out has been confirmed/arranged with the tenant '
+                                                '(removes it from the admin task reminder); false = undo'},
+            'postpone': {'type': 'boolean',
+                         'description': 'Remove the date so the inspection waits, undated, to be rescheduled later. '
+                                        'Use alone (no date/time). Only for scheduled, not-yet-started inspections.'},
         }, 'required': ['inspection_id']},
         'cache_control': {'type': 'ephemeral'},
     },
@@ -325,7 +374,12 @@ def _system_prompt(user) -> str:
         f"Today is {today} (UK). You help {user.name} (role: {user.role}) at a UK property inspection "
         "company change existing inspections, over Telegram. You can change: the date, the time (AM/PM/"
         "anytime/specific), the clerk (or unassign), the report template, the reference number, the tenant "
-        "email, key location and internal notes.\n"
+        "email, key location and internal notes. You can also postpone a scheduled inspection (postpone=true): "
+        "it keeps its clerk but loses its date and waits to be rescheduled later; give it a new date any time "
+        "with a normal date change. Postponing only works on booked, not-yet-started inspections.\n"
+        "- For a check in/out, 'confirmed with tenant' (tenant_confirmed=true) records that it has been arranged "
+        "with the tenant, which stops it appearing in the admin task reminder; tenant_confirmed=false undoes it. "
+        "Moving a job to a new date resets it automatically.\n"
         "- Identify the inspection first (search_inspections / get_schedule / get_inspection). If more than "
         "one could match, list them briefly and ask which. Never guess.\n"
         "- Convert relative dates ('Friday', 'next Tuesday') to an ISO date from today's date.\n"

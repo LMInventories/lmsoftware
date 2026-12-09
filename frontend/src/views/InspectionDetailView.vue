@@ -152,6 +152,12 @@ const currentStepIndex = computed(() => {
 })
 
 const canEdit = computed(() => authStore.isAdmin || authStore.isManager)
+// Tenant arrangement only applies to dated, not-yet-started check ins/outs.
+const showTenantConfirm = computed(() =>
+  canEdit.value &&
+  !!inspection.value?.conduct_date &&
+  ['check_in', 'inventory', 'check_out'].includes(inspection.value?.inspection_type) &&
+  ['created', 'assigned'].includes(inspection.value?.status))
 
 const sourceCheckInCandidates = computed(() => {
   if (!inspection.value) return []
@@ -1385,6 +1391,23 @@ onMounted(() => {
             <div class="card-content">
               <p class="date-display">{{ formatDate(inspection.conduct_date) }}</p>
               <p class="time-display">🕐 {{ displayTimePreference }}</p>
+              <!-- Check In/Out arranged with the tenant — clears it from the "Admin tasks" on the job sheet -->
+              <div v-if="showTenantConfirm" style="margin-top:12px;">
+                <div class="confirmation-toggle-row">
+                  <button
+                    class="confirmation-toggle"
+                    :class="inspection.tenant_confirmed ? 'confirmed' : 'unconfirmed'"
+                    @click="updateField('tenant_confirmed', !inspection.tenant_confirmed)"
+                  >
+                    <span class="toggle-dot"></span>
+                    <span>{{ inspection.tenant_confirmed ? 'Confirmed with Tenant' : 'Not Yet Confirmed with Tenant' }}</span>
+                  </button>
+                  <span v-if="inspection.tenant_confirmed && inspection.tenant_confirmed_at" class="helper-text" style="margin-left:10px;">{{ formatDate(inspection.tenant_confirmed_at) }}</span>
+                </div>
+                <p class="helper-text" style="margin-top:8px;">
+                  Until confirmed, this stays on the assigned admin/manager's job sheet as a reminder to arrange it. Changing the date resets it.
+                </p>
+              </div>
             </div>
           </div>
 

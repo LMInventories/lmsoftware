@@ -126,6 +126,8 @@ def inspection_detail(inspection):
         'confirmed': inspection.confirmed,
         'confirmed_at': inspection.confirmed_at.isoformat() if inspection.confirmed_at else None,
         'client_booked': inspection.client_booked,
+        'tenant_confirmed': inspection.tenant_confirmed,
+        'tenant_confirmed_at': inspection.tenant_confirmed_at.isoformat() if inspection.tenant_confirmed_at else None,
         'created_at': inspection.created_at.isoformat() if inspection.created_at else None,
         'property': None,
         'client': None,
@@ -714,10 +716,17 @@ def update_inspection(inspection_id):
     if 'source_inspection_id' in data:
         inspection.source_inspection_id = data['source_inspection_id']
     if 'conduct_date' in data:
+        _old_conduct = inspection.conduct_date
         try:
             inspection.conduct_date = datetime.fromisoformat(data['conduct_date']) if data['conduct_date'] else None
         except (ValueError, TypeError):
             inspection.conduct_date = None
+        # A new day means the tenant agreed to a different one: the arrangement must be redone.
+        if (inspection.tenant_confirmed and 'tenant_confirmed' not in data
+                and (_old_conduct.date() if _old_conduct else None)
+                != (inspection.conduct_date.date() if inspection.conduct_date else None)):
+            inspection.tenant_confirmed = False
+            inspection.tenant_confirmed_at = None
     if 'conduct_time_preference' in data:
         inspection.conduct_time_preference = data['conduct_time_preference']
     if 'scheduled_date' in data:
@@ -749,6 +758,9 @@ def update_inspection(inspection_id):
         inspection.client_email_override = data['client_email_override']
     if 'typist_mode' in data:
         inspection.typist_mode = data['typist_mode'] or None  # empty string → null
+    if 'tenant_confirmed' in data:
+        inspection.tenant_confirmed = bool(data['tenant_confirmed'])
+        inspection.tenant_confirmed_at = datetime.utcnow() if inspection.tenant_confirmed else None
     if 'confirmed' in data:
         newly_confirmed = bool(data['confirmed']) and not inspection.confirmed
         inspection.confirmed = bool(data['confirmed'])
@@ -914,6 +926,12 @@ def update_inspection(inspection_id):
                         ok, result = push_calendar_event(insp)
                         if not ok:
                             print(f'[calendar] non-fatal: {result}')
+                    elif not insp.conduct_date and insp.calendar_event_id:
+                        # Postponed (date removed): drop the now-stale calendar event.
+                        from services.google_calendar import delete_calendar_event
+                        delete_calendar_event(insp.calendar_event_id)
+                        insp.calendar_event_id = None
+                        _db.session.commit()
                 except Exception as _cal_exc:
                     print(f'[calendar] non-fatal exception: {_cal_exc}')
 

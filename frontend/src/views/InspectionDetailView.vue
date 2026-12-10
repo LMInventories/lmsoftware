@@ -152,6 +152,28 @@ const currentStepIndex = computed(() => {
 })
 
 const canEdit = computed(() => authStore.isAdmin || authStore.isManager)
+// Postpone = remove the date from a booked, not-yet-started job so it can be rescheduled later.
+const isScheduledStatus = computed(() => ['created', 'assigned'].includes(inspection.value?.status))
+const canPostpone = computed(() => canEdit.value && isScheduledStatus.value && !!inspection.value?.conduct_date)
+const isPostponed = computed(() => isScheduledStatus.value && !inspection.value?.conduct_date)
+
+async function postponeInspection() {
+  const ok = await confirmDialog.ask(
+    'Remove the date so this inspection waits, undated, until it is rescheduled? The clerk stays assigned.',
+    { title: 'Postpone inspection', confirmText: 'Postpone' })
+  if (!ok) return
+  try {
+    await api.updateInspection(inspection.value.id, {
+      conduct_date: null, conduct_time_preference: null, scheduled_date: null,
+    })
+    toast.success('Inspection postponed')
+    fetchInspection()
+  } catch (error) {
+    console.error('Failed to postpone:', error)
+    toast.error('Failed to postpone')
+  }
+}
+
 // Tenant arrangement only applies to dated, not-yet-started check ins/outs.
 const showTenantConfirm = computed(() =>
   canEdit.value &&
@@ -1386,11 +1408,20 @@ onMounted(() => {
           <div class="info-card">
             <div class="card-header">
               <h3>Conduct Date & Time</h3>
-              <button v-if="canEdit" @click="showEditConductDate = true" class="btn-edit">Edit</button>
+              <div v-if="canEdit" style="display:flex;gap:8px;">
+                <button v-if="canPostpone" @click="postponeInspection" class="btn-edit">Postpone</button>
+                <button @click="showEditConductDate = true" class="btn-edit">{{ isPostponed ? 'Set date' : 'Edit' }}</button>
+              </div>
             </div>
             <div class="card-content">
-              <p class="date-display">{{ formatDate(inspection.conduct_date) }}</p>
-              <p class="time-display">🕐 {{ displayTimePreference }}</p>
+              <template v-if="isPostponed">
+                <p class="date-display">Postponed — no date</p>
+                <p class="helper-text">Waiting to be rescheduled. Use "Set date" to book it in again.</p>
+              </template>
+              <template v-else>
+                <p class="date-display">{{ formatDate(inspection.conduct_date) }}</p>
+                <p class="time-display">🕐 {{ displayTimePreference }}</p>
+              </template>
               <!-- Check In/Out arranged with the tenant — clears it from the "Admin tasks" on the job sheet -->
               <div v-if="showTenantConfirm" style="margin-top:12px;">
                 <div class="confirmation-toggle-row">

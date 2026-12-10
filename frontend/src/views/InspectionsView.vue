@@ -273,7 +273,8 @@ const statusColors = {
   active: '#10b981',
   processing: '#f59e0b',
   review: '#8b5cf6',
-  complete: '#10b981'
+  complete: '#10b981',
+  postponed: '#f97316'
 }
 
 const inspectionTypeLabels = {
@@ -300,6 +301,14 @@ const statusOptions = [
   { value: 'review', label: 'Review' },
   { value: 'complete', label: 'Complete' }
 ]
+
+// Postponed = booked but undated, waiting to be rescheduled (not a real status, so it's list-only:
+// the calendar can't show a job with no date). Matches the rule the Telegram bot postpones by.
+const listStatusOptions = [
+  ...statusOptions,
+  { value: 'postponed', label: 'Postponed (no date)' },
+]
+const isPostponed = i => !i.conduct_date && ['created', 'assigned'].includes(i.status)
 
 // FullCalendar options
 const calendarOptions = computed(() => ({
@@ -447,7 +456,7 @@ const filteredInspections = computed(() => {
     result = result.filter(i => i.reference_number && i.reference_number.toLowerCase().includes(s))
   }
   if (filters.value.statuses && filters.value.statuses.length)
-    result = result.filter(i => filters.value.statuses.includes(i.status))
+    result = result.filter(i => filters.value.statuses.some(s => s === 'postponed' ? isPostponed(i) : s === i.status))
   if (filters.value.clerk_ids?.length)
     result = result.filter(i => filters.value.clerk_ids.map(Number).includes(Number(i.inspector_id)))
   if (filters.value.types?.length)
@@ -1050,11 +1059,11 @@ onMounted(async () => {
         <div class="filter-group">
           <label>Workflow Stage</label>
           <div class="ms-dropdown" :class="{ open: openDropdown === 'status' }" @click="toggleDropdown('status')">
-            <span class="ms-label">{{ filterLabel(filters.statuses, statusOptions, 'All Stages') }}</span>
+            <span class="ms-label">{{ filterLabel(filters.statuses, listStatusOptions, 'All Stages') }}</span>
             <span class="ms-chevron">▾</span>
           </div>
           <div v-show="openDropdown === 'status'" class="ms-menu">
-            <label v-for="option in statusOptions.filter(o => o.value)" :key="option.value" class="ms-item" @click.stop>
+            <label v-for="option in listStatusOptions.filter(o => o.value)" :key="option.value" class="ms-item" @click.stop>
               <input type="checkbox" :checked="filters.statuses.includes(option.value)" @change="toggleStatus(option.value)" />
               <span class="ms-status-dot" :style="{ background: statusColors[option.value] }"></span>
               <span>{{ option.label }}</span>

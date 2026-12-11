@@ -82,8 +82,9 @@ function getInitials(client) {
   return name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase()
 }
 
-async function fetchClients() {
-  loading.value = true
+// silent: refresh after a save without blanking the list.
+async function fetchClients({ silent = false } = {}) {
+  if (!silent) loading.value = true
   try {
     const response = await api.getClients()
     clients.value = response.data
@@ -91,7 +92,7 @@ async function fetchClients() {
     console.error('Failed to fetch clients:', error)
     toast.error('Failed to load clients — check your connection and try again')
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -146,7 +147,7 @@ async function handleSubmit() {
     }
     showEditModal.value = false
     // Re-fetch in the background to ensure full consistency
-    fetchClients()
+    fetchClients({ silent: true })
     toast.success('Client saved')
   } catch (error) {
     console.error('Failed to save client:', error)
@@ -162,7 +163,7 @@ async function deleteClient(id) {
   if (!ok) return
   try {
     await api.deleteClient(id)
-    fetchClients()
+    fetchClients({ silent: true })
     toast.success('Client deleted')
   } catch (error) {
     console.error('Failed to delete client:', error)

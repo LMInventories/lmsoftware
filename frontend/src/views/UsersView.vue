@@ -51,8 +51,9 @@ const filteredUsers = computed(() => {
   })
 })
 
-async function fetchUsers() {
-  loading.value = true
+// silent: refresh after a save without blanking the list.
+async function fetchUsers({ silent = false } = {}) {
+  if (!silent) loading.value = true
   try {
     const response = await api.getUsers()
     users.value = response.data
@@ -60,7 +61,7 @@ async function fetchUsers() {
     console.error('Failed to fetch users:', error)
     toast.error('Failed to load users')
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -108,7 +109,7 @@ async function handleSubmit() {
       toast.success('User created')
     }
     showModal.value = false
-    fetchUsers()
+    fetchUsers({ silent: true })
   } catch (error) {
     console.error('Failed to save user:', error)
     // Surface the actual server error message if available
@@ -124,7 +125,7 @@ async function deleteUser(id) {
   try {
     await api.deleteUser(id)
     toast.success('User deleted')
-    fetchUsers()
+    fetchUsers({ silent: true })
   } catch (error) {
     console.error('Failed to delete user:', error)
     toast.error('Failed to delete user')

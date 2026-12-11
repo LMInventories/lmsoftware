@@ -163,11 +163,10 @@ async function postponeInspection() {
     { title: 'Postpone inspection', confirmText: 'Postpone' })
   if (!ok) return
   try {
-    await api.updateInspection(inspection.value.id, {
+    await saveInspection({
       conduct_date: null, conduct_time_preference: null, scheduled_date: null,
     })
     toast.success('Inspection postponed')
-    fetchInspection()
   } catch (error) {
     console.error('Failed to postpone:', error)
     toast.error('Failed to postpone')
@@ -299,56 +298,71 @@ function convertDateToUKFormat(isoDate) {
   return `${day}/${month}/${year}`
 }
 
-async function fetchInspection() {
-  loading.value = true
+// Put a fresh inspection record on the page and rebuild the edit forms from it,
+// without touching `loading` (which would blank the whole page).
+function applyInspection(data) {
+  inspection.value = data
+
+  if (inspection.value.conduct_date) {
+    editForms.value.conduct_date = inspection.value.conduct_date.split('T')[0]
+  } else {
+    editForms.value.conduct_date = ''
+  }
+
+  const timePref = inspection.value.conduct_time_preference || 'anytime'
+  if (timePref.startsWith('specific:')) {
+    editForms.value.time_preference = 'specific'
+    const [, time] = timePref.split(':')
+    const [hour, minute] = time.split('_')
+    editForms.value.time_hour = hour
+    editForms.value.time_minute = minute
+  } else {
+    editForms.value.time_preference = timePref
+    editForms.value.time_hour = '09'
+    editForms.value.time_minute = '00'
+  }
+
+  editForms.value.template_id = inspection.value.template_id
+  editForms.value.inspector_id = inspection.value.inspector?.id || null
+  editForms.value.typist_id   = inspection.value.typist?.id || null
+  editForms.value.typist_mode = inspection.value.typist_mode || null
+  editForms.value.key_location = inspection.value.key_location || ''
+  editForms.value.key_return = inspection.value.key_return || ''
+  editForms.value.reference_number = inspection.value.reference_number || ''
+  editForms.value.internal_notes   = inspection.value.internal_notes   || ''
+  editForms.value.tenant_name      = inspection.value.tenant_name      || ''
+  editForms.value.tenant_email    = inspection.value.tenant_email  || ''
+  editForms.value.deposit_amount  = inspection.value.deposit_amount != null ? String(inspection.value.deposit_amount) : ''
+  editForms.value.deposit_scheme  = inspection.value.deposit_scheme || ''
+  editForms.value.deposit_ref     = inspection.value.deposit_ref    || ''
+  editForms.value.landlord_email  = inspection.value.landlord_email || ''
+  editForms.value.client_email_override = inspection.value.client_email_override || inspection.value.client?.email || ''
+  localPhoto.value = inspection.value.property?.overview_photo || null
+}
+
+// silent: refresh in place (no full-page "Loading…"), e.g. after an upload.
+async function fetchInspection({ silent = false } = {}) {
+  if (!silent) loading.value = true
   try {
     const response = await api.getInspection(route.params.id)
-    inspection.value = response.data
-
-    if (inspection.value.conduct_date) {
-      editForms.value.conduct_date = inspection.value.conduct_date.split('T')[0]
-    } else {
-      editForms.value.conduct_date = ''
-    }
-
-    const timePref = inspection.value.conduct_time_preference || 'anytime'
-    if (timePref.startsWith('specific:')) {
-      editForms.value.time_preference = 'specific'
-      const [, time] = timePref.split(':')
-      const [hour, minute] = time.split('_')
-      editForms.value.time_hour = hour
-      editForms.value.time_minute = minute
-    } else {
-      editForms.value.time_preference = timePref
-      editForms.value.time_hour = '09'
-      editForms.value.time_minute = '00'
-    }
-
-    editForms.value.template_id = inspection.value.template_id
-    editForms.value.inspector_id = inspection.value.inspector?.id || null
-    editForms.value.typist_id   = inspection.value.typist?.id || null
-    editForms.value.typist_mode = inspection.value.typist_mode || null
-    editForms.value.key_location = inspection.value.key_location || ''
-    editForms.value.key_return = inspection.value.key_return || ''
-    editForms.value.reference_number = inspection.value.reference_number || ''
-    editForms.value.internal_notes   = inspection.value.internal_notes   || ''
-    editForms.value.tenant_name      = inspection.value.tenant_name      || ''
-    editForms.value.tenant_email    = inspection.value.tenant_email  || ''
-    editForms.value.deposit_amount  = inspection.value.deposit_amount != null ? String(inspection.value.deposit_amount) : ''
-    editForms.value.deposit_scheme  = inspection.value.deposit_scheme || ''
-    editForms.value.deposit_ref     = inspection.value.deposit_ref    || ''
-    editForms.value.landlord_email  = inspection.value.landlord_email || ''
-    editForms.value.client_email_override = inspection.value.client_email_override || inspection.value.client?.email || ''
-    localPhoto.value = inspection.value.property?.overview_photo || null
+    applyInspection(response.data)
     fetchSignatures()
     if (authStore.isAdmin) fetchActivityLog()
   } catch (error) {
     console.error('Failed to fetch inspection:', error)
     toast.error('Failed to load inspection')
-    router.push('/inspections')
+    if (!silent) router.push('/inspections')
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
+}
+
+// Save changes and update the page from the server's reply — no reload.
+async function saveInspection(updates) {
+  const res = await api.updateInspection(inspection.value.id, updates, { params: { return: 'detail' } })
+  applyInspection(res.data)
+  if (authStore.isAdmin) fetchActivityLog()
+  return res
 }
 
 async function fetchTemplates() {
@@ -382,9 +396,8 @@ const typists = computed(() => users.value.filter(u => u.role === 'typist'))
 
 async function updateField(field, value, extra = {}) {
   try {
-    await api.updateInspection(inspection.value.id, { [field]: value, ...extra })
-    toast.success('Updated successfully')
-    fetchInspection()
+    await saveInspection({ [field]: value, ...extra })
+    toast.success('Saved')
     showEditConductDate.value = false
     showEditTemplate.value = false
     showEditClerk.value = false
@@ -459,13 +472,12 @@ async function saveRefNumber() {
 
 async function updateDepositDetails() {
   try {
-    await api.updateInspection(inspection.value.id, {
+    await saveInspection({
       deposit_amount: editForms.value.deposit_amount ? parseFloat(editForms.value.deposit_amount) : null,
       deposit_scheme: editForms.value.deposit_scheme || null,
       deposit_ref:    editForms.value.deposit_ref    || null,
     })
     toast.success('Deposit details updated')
-    fetchInspection()
     showEditDeposit.value = false
   } catch (error) {
     console.error('Failed to update deposit details:', error)
@@ -475,12 +487,11 @@ async function updateDepositDetails() {
 
 async function updateTenantDetails() {
   try {
-    await api.updateInspection(inspection.value.id, {
+    await saveInspection({
       tenant_name:  editForms.value.tenant_name,
       tenant_email: editForms.value.tenant_email,
     })
     toast.success('Tenant details updated')
-    fetchInspection()
     showEditTenantEmail.value = false
   } catch (error) {
     console.error('Failed to update tenant details:', error)
@@ -499,9 +510,8 @@ async function saveConductDateTime() {
       timePreference = `specific:${editForms.value.time_hour}_${editForms.value.time_minute}`
     }
     updates.conduct_time_preference = timePreference
-    await api.updateInspection(inspection.value.id, updates)
+    await saveInspection(updates)
     toast.success('Date and time updated')
-    fetchInspection()
     showEditConductDate.value = false
   } catch (error) {
     console.error('Failed to update:', error)
@@ -547,7 +557,8 @@ const activityLoading = ref(false)
 
 async function fetchActivityLog() {
   if (!inspection.value?.id) return
-  activityLoading.value = true
+  // Only show the loading state the first time; later refreshes swap the list in quietly.
+  activityLoading.value = !activityLog.value.length
   try {
     const response = await api.getInspectionActivity(inspection.value.id)
     activityLog.value = response.data
@@ -756,9 +767,9 @@ async function savePhoto() {
   photoUploading.value = true
   try {
     await api.updateProperty(inspection.value.property_id, { overview_photo: localPhoto.value })
+    if (inspection.value.property) inspection.value.property.overview_photo = localPhoto.value
     toast.success('Property photo saved')
     showPhotoModal.value = false
-    fetchInspection()
   } catch {
     toast.error('Failed to save photo')
   } finally {
@@ -2069,7 +2080,7 @@ onMounted(() => {
         :inspection="inspection"
         :templates="templates"
         @close="showPdfCheckInUpload = false"
-        @saved="showPdfCheckInUpload = false; fetchInspection()"
+        @saved="showPdfCheckInUpload = false; fetchInspection({ silent: true })"
       />
 
       <!-- Share PDF Modal -->

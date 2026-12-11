@@ -87,17 +87,19 @@ const filteredPresets = computed(() => {
 })
 
 // ── Template ──────────────────────────────────────────────────────────────────
-async function fetchTemplate() {
-  loading.value = true
+// silent: refresh after an edit without blanking the page to "Loading template…".
+async function fetchTemplate({ silent = false } = {}) {
+  if (!silent) loading.value = true
   try {
     const res = await api.getTemplate(route.params.id)
     template.value = res.data
   } catch (err) {
     console.error(err)
+    if (silent) return
     alert('Failed to load template')
     goBackToTemplates()
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -135,7 +137,7 @@ async function handleAddBlankSection() {
     if (insertAfterSection.value) payload.insert_after_section_id = insertAfterSection.value.id
     await api.addSection(template.value.id, payload)
     showAddSectionModal.value = false
-    await fetchTemplate()   // refresh so order_index changes are reflected
+    await fetchTemplate({ silent: true })   // refresh so order_index changes are reflected
   } catch (err) {
     console.error(err)
     alert('Failed to add section')
@@ -189,7 +191,7 @@ async function handleAddFromPresets() {
       afterId = res.data.id   // next preset chains after this one
     }
     showPresetPicker.value = false
-    await fetchTemplate()   // refresh to reflect new order
+    await fetchTemplate({ silent: true })   // refresh to reflect new order
   } catch (err) {
     console.error(err)
     alert('Failed to add sections from presets')
@@ -289,7 +291,7 @@ async function duplicateSection(section) {
   try {
     const res = await api.duplicateSection(section.id)
     template.value.sections.push(res.data)
-    fetchTemplate()
+    fetchTemplate({ silent: true })
   } catch (err) { console.error(err); alert('Failed to duplicate section') }
 }
 
@@ -303,10 +305,10 @@ async function deleteSection(section) {
 }
 
 async function moveSectionUp(section) {
-  try { await api.reorderSection(section.id, 'up'); fetchTemplate() } catch (err) { console.error(err) }
+  try { await api.reorderSection(section.id, 'up'); fetchTemplate({ silent: true }) } catch (err) { console.error(err) }
 }
 async function moveSectionDown(section) {
-  try { await api.reorderSection(section.id, 'down'); fetchTemplate() } catch (err) { console.error(err) }
+  try { await api.reorderSection(section.id, 'down'); fetchTemplate({ silent: true }) } catch (err) { console.error(err) }
 }
 
 // ── Item actions ──────────────────────────────────────────────────────────────
@@ -401,10 +403,10 @@ async function deleteItem(item, section) {
 }
 
 async function moveItemUp(item) {
-  try { await api.reorderItem(item.id, 'up'); fetchTemplate() } catch (err) { console.error(err) }
+  try { await api.reorderItem(item.id, 'up'); fetchTemplate({ silent: true }) } catch (err) { console.error(err) }
 }
 async function moveItemDown(item) {
-  try { await api.reorderItem(item.id, 'down'); fetchTemplate() } catch (err) { console.error(err) }
+  try { await api.reorderItem(item.id, 'down'); fetchTemplate({ silent: true }) } catch (err) { console.error(err) }
 }
 
 function goBackToTemplates() {
@@ -458,7 +460,7 @@ async function onMouseUp() {
     for (let i = 0; i < count; i++) {
       await api.reorderItem(itemId, dir)
     }
-    await fetchTemplate()
+    await fetchTemplate({ silent: true })
   }
 
   if (d.type === 'section' && over.type === 'section') {
@@ -472,7 +474,7 @@ async function onMouseUp() {
     for (let i = 0; i < count; i++) {
       await api.reorderSection(secId, dir)
     }
-    await fetchTemplate()
+    await fetchTemplate({ silent: true })
   }
 }
 
@@ -480,7 +482,7 @@ function setDragOver(type, sectionId, itemIdx, sectionIdx) {
   dragOverInfo.value = { type, sectionId, itemIdx, sectionIdx }
 }
 
-onMounted(fetchTemplate)
+onMounted(() => fetchTemplate())
 </script>
 
 <template>

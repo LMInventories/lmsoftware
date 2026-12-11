@@ -161,14 +161,15 @@ function selectAddress(addr) {
 
 function closeDropdown() { showAddressDropdown.value = false }
 
-async function fetchProperties() {
-  loading.value = true
+// silent: refresh after a save without blanking the list.
+async function fetchProperties({ silent = false } = {}) {
+  if (!silent) loading.value = true
   try {
     const response = await api.getProperties()
     properties.value = response.data
   } catch (error) {
     toast.error('Failed to load properties')
-  } finally { loading.value = false }
+  } finally { if (!silent) loading.value = false }
 }
 
 async function fetchClients() {
@@ -257,7 +258,7 @@ async function handleSubmit() {
   const saved = await saveProperty()
   if (!saved) return
   showModal.value = false
-  fetchProperties()
+  fetchProperties({ silent: true })
 }
 
 async function handleSubmitAndAddInspection() {
@@ -277,7 +278,7 @@ async function handleSubmitAndAddInspection() {
 async function deleteProperty(id) {
   const ok = await confirmDialog.ask('Delete this property?', { title: 'Delete property', confirmText: 'Delete', danger: true })
   if (!ok) return
-  try { await api.deleteProperty(id); toast.success('Property deleted'); fetchProperties() }
+  try { await api.deleteProperty(id); toast.success('Property deleted'); fetchProperties({ silent: true }) }
   catch (e) { toast.error('Failed to delete property') }
 }
 

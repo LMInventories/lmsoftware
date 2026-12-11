@@ -3,6 +3,7 @@ import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '../services/api'
 import { useAuthStore } from '../stores/auth'
+import { STATUSES, STATUS_ORDER } from '../constants/status'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -17,14 +18,10 @@ const stats = ref({
 
 const loading = ref(true)
 
-const statusConfig = {
-  created:    { color: '#64748b', bg: '#f8fafc', label: 'Created'    },
-  assigned:   { color: '#3b82f6', bg: '#eff6ff', label: 'Assigned'   },
-  active:     { color: '#10b981', bg: '#f0fdf4', label: 'Active'     },
-  processing: { color: '#f59e0b', bg: '#fffbeb', label: 'Processing' },
-  review:     { color: '#8b5cf6', bg: '#fdf4ff', label: 'Review'     },
-  complete:   { color: '#10b981', bg: '#f0fdf4', label: 'Complete'   }
-}
+// Dashboard tiles use { color, bg, label } per status, from the shared map.
+const statusConfig = Object.fromEntries(
+  STATUS_ORDER.map(k => [k, { color: STATUSES[k].color, bg: STATUSES[k].bg, label: STATUSES[k].label }])
+)
 
 async function fetchDashboardStats() {
   loading.value = true

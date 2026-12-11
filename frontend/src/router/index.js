@@ -126,6 +126,11 @@ const router = createRouter({
   ]
 })
 
+// Development-only component gallery; not included in production builds.
+if (import.meta.env.DEV) {
+  router.addRoute({ path: '/dev/ui', component: () => import('../views/dev/UiPreview.vue') })
+}
+
 // Navigation guard
 function _tokenIsValid(token) {
   if (!token) return false

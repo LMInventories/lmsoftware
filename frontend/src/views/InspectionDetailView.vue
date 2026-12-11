@@ -8,6 +8,7 @@ import api from '../services/api'
 import { useUnavailableUsers } from '../composables/useUnavailableUsers'
 import TemplatePreviewModal from '../components/settings/TemplatePreviewModal.vue'
 import PdfCheckInUploadModal from '../components/PdfCheckInUploadModal.vue'
+import { STATUSES } from '../constants/status'
 
 const route = useRoute()
 const router = useRouter()
@@ -228,14 +229,8 @@ const displayStepIndex = computed(() => {
 })
 
 // Status colour theming
-const statusColors = {
-  created:    { bg: '#f1f5f9', text: '#475569', dot: '#94a3b8' },
-  assigned:   { bg: '#eff6ff', text: '#1d4ed8', dot: '#3b82f6' },
-  active:     { bg: '#f0fdf4', text: '#16a34a', dot: '#22c55e' },
-  processing: { bg: '#fffbeb', text: '#d97706', dot: '#f59e0b' },
-  review:     { bg: '#fdf4ff', text: '#9333ea', dot: '#a855f7' },
-  complete:   { bg: '#f0fdf4', text: '#15803d', dot: '#16a34a' }
-}
+// { bg, text, color } per status, from the shared map.
+const statusColors = STATUSES
 
 const displayClientEmail = computed(() => {
   if (inspection.value?.client_email_override) {
@@ -1109,7 +1104,7 @@ onMounted(() => {
               color: statusColors[inspection.status]?.text
             }"
           >
-            <div class="status-dot" :style="{ background: statusColors[inspection.status]?.dot }"></div>
+            <div class="status-dot" :style="{ background: statusColors[inspection.status]?.color }"></div>
             {{ authStore.isClient && !clientVisibleStatuses.includes(inspection.status)
                 ? 'In Progress'
                 : statusSteps.find(s => s.key === inspection.status)?.label }}
@@ -1130,7 +1125,7 @@ onMounted(() => {
             v-if="canAdvance"
             @click="advanceStatus"
             class="btn-status-advance"
-            :style="{ background: statusColors[nextStep?.key]?.dot }"
+            :style="{ background: statusColors[nextStep?.key]?.color }"
           >
             Advance to {{ nextStep?.label }} →
           </button>

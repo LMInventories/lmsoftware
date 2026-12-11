@@ -7,6 +7,7 @@ import { useAuthStore } from '../stores/auth'
 import PdfImportModal from '../components/PdfImportModal.vue'
 import { usePersistedFilters } from '../composables/usePersistedFilters'
 import { useUnavailableUsers, timePrefFromForm } from '../composables/useUnavailableUsers'
+import { STATUS_COLORS } from '../constants/status'
 
 const toast = useToast()
 const authStore = useAuthStore()
@@ -267,15 +268,7 @@ const schedulePreview = computed(() => {
     : `Clerk arrives ${schedule.arrival} — job runs until ${schedule.end}`
 })
 
-const statusColors = {
-  created: '#64748b',
-  assigned: '#3b82f6',
-  active: '#10b981',
-  processing: '#f59e0b',
-  review: '#8b5cf6',
-  complete: '#10b981',
-  postponed: '#f97316'
-}
+const statusColors = STATUS_COLORS
 
 const inspectionTypeLabels = {
   check_in:      'Check In',

@@ -21,11 +21,11 @@ onMounted(() => {
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 #app {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-  color: #1e293b;
+  color: var(--text);
   min-height: 100vh;
-  background: #f8fafc;
+  background: var(--bg-page);
 }
 
 .page { max-width: 1400px; margin: 0 auto; }

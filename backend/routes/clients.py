@@ -6,6 +6,7 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required
 from sqlalchemy.orm import defer
 from models import db, Client, User
+from permissions import get_current_user, require_admin_or_manager, is_client
 
 clients_bp = Blueprint('clients', __name__)
 
@@ -114,6 +115,12 @@ def _sync_client_users(client, plain_password=None):
 @clients_bp.route('', methods=['GET'])
 @jwt_required()
 def get_clients():
+    user = get_current_user()
+    if is_client(user):
+        own = db.session.get(Client, user.client_id) if user.client_id else None
+        if request.args.get('slim') == '1':
+            return jsonify([{'id': own.id, 'name': own.name, 'company': own.company}] if own else [])
+        return jsonify([own.to_dict(include_logo_inverted=False)] if own else [])
     # `logo` IS rendered as a small avatar thumbnail on the client list (ClientsView.vue),
     # so it must stay. `logo_inverted` (the PDF-footer variant) is only ever read on the
     # single-client GeneralSettings view — defer it here so listing clients doesn't pull
@@ -142,11 +149,15 @@ def get_clients():
 @clients_bp.route('/<int:client_id>', methods=['GET'])
 @jwt_required()
 def get_client(client_id):
+    user = get_current_user()
+    if is_client(user) and user.client_id != client_id:
+        return jsonify({'error': 'Forbidden'}), 403
     client = Client.query.get_or_404(client_id)
     return jsonify(client.to_dict())
 
 @clients_bp.route('', methods=['POST'])
 @jwt_required()
+@require_admin_or_manager
 def create_client():
     data = request.json
 
@@ -188,6 +199,7 @@ def create_client():
 
 @clients_bp.route('/<int:client_id>', methods=['PUT'])
 @jwt_required()
+@require_admin_or_manager
 def update_client(client_id):
     client = Client.query.get_or_404(client_id)
     data = request.json
@@ -247,12 +259,12 @@ def update_client(client_id):
 
 @clients_bp.route('/<int:client_id>/push-credentials', methods=['POST'])
 @jwt_required()
+@require_admin_or_manager
 def push_credentials(client_id):
     """
     Generate a new password for all User accounts linked to this client,
     then email the login details to every email address on the account.
-    Admin-only action — the calling view enforces this on the frontend,
-    but JWT presence is the hard gate.
+    Admin or manager only (enforced by @require_admin_or_manager).
     """
     client = Client.query.get_or_404(client_id)
 
@@ -286,6 +298,7 @@ def push_credentials(client_id):
 
 @clients_bp.route('/<int:client_id>', methods=['DELETE'])
 @jwt_required()
+@require_admin_or_manager
 def delete_client(client_id):
     client = Client.query.get_or_404(client_id)
     db.session.delete(client)

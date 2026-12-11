@@ -11,6 +11,10 @@ import {
   deleteInspection,
 } from '../services/offline'
 import { syncAll } from '../services/sync'
+import { useConfirm } from '../composables/useConfirm'
+import { statusInfo } from '../constants/status'
+
+const confirmDialog = useConfirm()
 
 const router = useRouter()
 
@@ -112,7 +116,14 @@ async function syncAllInspections() {
 
 // ── Remove inspection from device ─────────────────────────────────────
 async function removeLocal(id) {
-  if (!confirm('Remove this inspection from device?')) return
+  const insp = localInspections.value.find(i => i.id === id)
+  const unsynced = insp?._is_dirty
+  const ok = await confirmDialog.ask(
+    unsynced
+      ? 'This inspection has changes that have NOT been synced. Removing it from this device loses them for good.'
+      : 'Remove this inspection from this device? It stays on the server and you can fetch it again.',
+    { title: unsynced ? 'Remove unsynced inspection?' : 'Remove from device', confirmText: unsynced ? 'Remove and lose changes' : 'Remove', danger: true })
+  if (!ok) return
   await deleteInspection(id)
   await loadLocal()
 }
@@ -403,13 +414,9 @@ const typeLabel = (t) => ({
   inventory: 'Inventory',
 }[t] || t)
 
-const statusColour = (s) => ({
-  scheduled:  '#3b82f6',
-  active:     '#8b5cf6',
-  processing: '#f59e0b',
-  review:     '#06b6d4',
-  complete:   '#22c55e',
-}[s] || '#94a3b8')
+// Same colours and labels as the rest of the app.
+const statusColour = (s) => statusInfo(s).color
+const statusLabel = (s) => statusInfo(s).label
 
 function fmtDate(d) {
   if (!d) return ''
@@ -525,7 +532,7 @@ function fmtDate(d) {
           <span>{{ fmtDate(insp.conduct_date) }}</span>
           <span v-if="insp.inspector_name">· {{ insp.inspector_name }}</span>
           <span class="mh-card-status" :style="{ color: statusColour(insp.status) }">
-            · {{ insp.status }}
+            · {{ statusLabel(insp.status) }}
           </span>
         </div>
       </div>

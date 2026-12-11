@@ -12,6 +12,7 @@ import {
   markInspectionDirty,
 } from '../services/offline'
 import { syncInspection, savePhotoToFilesystem } from '../services/sync'
+import { statusInfo } from '../constants/status'
 
 // Determine admin/manager from stored user token
 const _storedUser = (() => { try { return JSON.parse(localStorage.getItem('user') || 'null') } catch { return null } })()
@@ -44,13 +45,7 @@ onMounted(async () => {
 })
 
 // ── Status helpers ────────────────────────────────────────────────────
-const statusLabel = computed(() => ({
-  scheduled:  'Scheduled',
-  active:     'Active',
-  processing: 'Processing',
-  review:     'Review',
-  complete:   'Complete',
-}[inspection.value?.status] || inspection.value?.status || ''))
+const statusLabel = computed(() => statusInfo(inspection.value?.status).label)
 
 const typeLabel = computed(() => ({
   check_in:  'Check In',
@@ -59,17 +54,14 @@ const typeLabel = computed(() => ({
   inventory: 'Inventory',
 }[inspection.value?.inspection_type] || ''))
 
+// Not started yet. ('scheduled' was an old status name; jobs are now created → assigned.)
+// Active jobs show "Continue Report" instead.
 const canStart = computed(() =>
-  inspection.value && ['scheduled', 'active'].includes(inspection.value.status)
+  inspection.value && ['created', 'assigned', 'scheduled'].includes(inspection.value.status)
 )
 
-const statusColour = computed(() => ({
-  scheduled:  '#3b82f6',
-  active:     '#8b5cf6',
-  processing: '#f59e0b',
-  review:     '#06b6d4',
-  complete:   '#22c55e',
-}[inspection.value?.status] || '#94a3b8'))
+// Same colours as the rest of the app.
+const statusColour = computed(() => statusInfo(inspection.value?.status).color)
 
 function fmtDate(d) {
   if (!d) return 'Not set'

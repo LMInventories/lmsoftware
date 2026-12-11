@@ -9,6 +9,7 @@ import { useAuthStore } from '../stores/auth'
 import { useToast } from '../composables/useToast'
 import { useConfirm } from '../composables/useConfirm'
 import api from '../services/api'
+import { imageFileToDataUrl } from '../utils/image'
 import { useUnavailableUsers } from '../composables/useUnavailableUsers'
 import PdfCheckInUploadModal from '../components/PdfCheckInUploadModal.vue'
 import { BaseModal, BaseButton } from '../components/ui'
@@ -299,13 +300,13 @@ const localPhoto = ref(null)
 const photoDraft = ref(null)
 
 function openPhotoModal() { photoDraft.value = localPhoto.value; showPhotoModal.value = true }
-function onPhotoFileChange(e) {
+async function onPhotoFileChange(e) {
   const file = e.target.files[0]
+  e.target.value = ''
   if (!file) return
-  if (file.size > 8 * 1024 * 1024) { toast.error('Photo must be under 8MB'); return }
-  const reader = new FileReader()
-  reader.onload = ev => { photoDraft.value = ev.target.result }
-  reader.readAsDataURL(file)
+  if (file.size > 30 * 1024 * 1024) { toast.error('Photo must be under 30MB'); return }
+  try { photoDraft.value = await imageFileToDataUrl(file) }
+  catch { toast.error('Could not read that photo') }
 }
 async function savePhoto() {
   if (!inspection.value?.property_id) return

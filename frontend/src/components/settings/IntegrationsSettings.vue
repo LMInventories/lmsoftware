@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import api from '../../services/api'
 
 const connectingId = ref(null)
@@ -619,10 +619,24 @@ const integrations = [
 ]
 
 // Group by category
-const categories = [...new Set(integrations.map(i => i.category))]
-function forCategory(cat) {
-  return integrations.filter(i => i.category === cat)
+
+// Services in use (or needing re-authorisation) go first as full cards; the
+// rest sit under "Other integrations", collapsed unless nothing is set up yet.
+function isSetUp(i) {
+  if (isAnyOAuth(i)) return oauthProviderConnected(i)
+  if (i.id === 'zapier') return !!zapierStatus.value.configured
+  if (i.id === 'telegram') return !!telegramStatus.value.linked
+  return false
 }
+const connectedIntegrations = computed(() => integrations.filter(isSetUp))
+const sections = computed(() => {
+  const others = integrations.filter(i => !isSetUp(i))
+  return [
+    { key: 'connected', title: 'Connected', items: connectedIntegrations.value, collapsible: false },
+    { key: 'other', title: 'Other integrations', items: others, collapsible: true, open: !connectedIntegrations.value.length },
+  ]
+})
+function categoriesOf(items) { return [...new Set(items.map(i => i.category))] }
 
 function handleConnect(integration) {
   if (integration.status === 'coming_soon') {
@@ -659,12 +673,21 @@ function handleConnect(integration) {
       </div>
     </div>
 
-    <!-- Category sections -->
-    <div v-for="cat in categories" :key="cat" class="category-block">
-      <h3 class="category-title">{{ cat }}</h3>
+    <!-- Connected first, then everything else collapsed by category -->
+    <template v-for="sec in sections" :key="sec.key">
+    <component
+      :is="sec.collapsible ? 'details' : 'section'"
+      v-if="sec.items.length"
+      :class="['int-section', { 'int-section--other': sec.collapsible }]"
+      :open="sec.collapsible ? sec.open : undefined"
+    >
+    <summary v-if="sec.collapsible" class="int-summary">{{ sec.title }} <span class="int-summary-count">{{ sec.items.length }}</span></summary>
+    <h3 v-else class="int-section-title">{{ sec.title }}</h3>
+    <div v-for="cat in (sec.collapsible ? categoriesOf(sec.items) : ['all'])" :key="cat" class="category-block">
+      <h3 v-if="sec.collapsible" class="category-title">{{ cat }}</h3>
       <div class="cards-grid">
         <div
-          v-for="integration in forCategory(cat)"
+          v-for="integration in (sec.collapsible ? sec.items.filter(i => i.category === cat) : sec.items)"
           :key="integration.id"
           class="int-card"
           :class="{ 'int-card--available': integration.status === 'available' }"
@@ -750,6 +773,8 @@ function handleConnect(integration) {
         </div>
       </div>
     </div>
+    </component>
+    </template>
 
     <!-- Google Sheets — Master Sheet config panel -->
     <div v-if="showSheetsPanel" class="modal-overlay" @click.self="showSheetsPanel = false">
@@ -1090,6 +1115,14 @@ h2 { font-size: 22px; font-weight: 700; color: #1e293b; margin: 0 0 6px; }
 
 /* ─ Category ────────────────────────────────────────────────────────────── */
 .category-block { margin-bottom: 36px; }
+.int-section { margin-bottom: 28px; }
+.int-section-title { font-size: 13px; font-weight: 700; color: #1e293b; margin: 0 0 12px; }
+.int-section .category-block:last-child { margin-bottom: 0; }
+.int-section--other { border: 1px solid #e8ecf1; border-radius: 12px; padding: 0 18px; background: #fafbfc; }
+.int-section--other[open] { padding-bottom: 18px; }
+.int-summary { cursor: pointer; padding: 14px 0; font-size: 13px; font-weight: 700; color: #1e293b; list-style-position: inside; }
+.int-summary-count { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: #e0e7ff; color: #4338ca; font-size: 11px; }
+.int-section--other .category-block { margin-bottom: 24px; }
 .category-title {
   font-size: 11px; font-weight: 700; text-transform: uppercase;
   letter-spacing: 0.7px; color: #94a3b8;

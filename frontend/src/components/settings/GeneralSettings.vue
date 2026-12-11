@@ -1,6 +1,10 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import api from '../../services/api'
+import { usePanelToggles } from '../../composables/usePanelToggles'
+
+// Each panel folds from its heading; open/closed is remembered.
+const panels = usePanelToggles('general-settings', ['logo', 'company'])
 
 const saving = ref(false)
 const saved = ref(false)
@@ -215,8 +219,8 @@ onMounted(fetchSettings)
       <div class="form-panels">
 
         <!-- Logo -->
-        <div class="panel">
-          <div class="panel-title">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('logo') }]">
+          <div class="panel-title" v-bind="panels.headerAttrs('logo')">
             <span class="panel-icon">🖼️</span>
             Company Logo
           </div>
@@ -252,8 +256,8 @@ onMounted(fetchSettings)
         </div>
 
         <!-- AIIC Logo -->
-        <div class="panel">
-          <div class="panel-title">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('aiic-logo') }]">
+          <div class="panel-title" v-bind="panels.headerAttrs('aiic-logo')">
             <span class="panel-icon">🏅</span>
             AIIC Membership Logo
           </div>
@@ -289,8 +293,8 @@ onMounted(fetchSettings)
         </div>
 
         <!-- Inverted / light logo for dark PDF footers -->
-        <div class="panel">
-          <div class="panel-title">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('light-logo') }]">
+          <div class="panel-title" v-bind="panels.headerAttrs('light-logo')">
             <span class="panel-icon">🌗</span>
             Light / Inverted Logo
           </div>
@@ -331,8 +335,8 @@ onMounted(fetchSettings)
         </div>
 
         <!-- Company Details -->
-        <div class="panel">
-          <div class="panel-title">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('company') }]">
+          <div class="panel-title" v-bind="panels.headerAttrs('company')">
             <span class="panel-icon">🏢</span>
             Company Details
           </div>
@@ -366,8 +370,8 @@ onMounted(fetchSettings)
         </div>
 
         <!-- Contact Details -->
-        <div class="panel">
-          <div class="panel-title">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('contact') }]">
+          <div class="panel-title" v-bind="panels.headerAttrs('contact')">
             <span class="panel-icon">📬</span>
             Contact Details
           </div>
@@ -395,8 +399,8 @@ onMounted(fetchSettings)
         </div>
 
         <!-- Report Disclaimer -->
-        <div class="panel">
-          <div class="panel-title">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('disclaimer') }]">
+          <div class="panel-title" v-bind="panels.headerAttrs('disclaimer')">
             <span class="panel-icon">📄</span>
             Report Disclaimer
           </div>
@@ -833,4 +837,12 @@ onMounted(fetchSettings)
     order: -1;
   }
 }
+
+/* Collapsible panels — the heading toggles the body */
+.panel-title { cursor: pointer; user-select: none; }
+.panel-title::after { content: ''; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid #94a3b8; border-bottom: 2px solid #94a3b8; transform: rotate(45deg); transition: transform .15s; flex-shrink: 0; }
+.panel.is-closed .panel-title::after { transform: rotate(-45deg); }
+.panel.is-closed > :not(.panel-title) { display: none !important; }
+.panel.is-closed .panel-title { margin-bottom: 0; }
+.panel-title:focus-visible { outline: 2px solid #6366f1; outline-offset: 4px; border-radius: 4px; }
 </style>

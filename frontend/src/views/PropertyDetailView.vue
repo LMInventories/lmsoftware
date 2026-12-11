@@ -1,668 +1,255 @@
 <script setup>
 import { ref, onMounted, computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useToast } from '../composables/useToast'
+import { useAuthStore } from '../stores/auth'
 import api from '../services/api'
+import { imageFileToDataUrl } from '../utils/image'
+import { BaseCard, BaseButton, BaseModal, InlineField, StatusBadge } from '../components/ui'
+import PropertyFormModal from '../components/property/PropertyFormModal.vue'
+import { formatUKDate, typeLabel } from '../components/inspection/format'
 
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const auth = useAuthStore()
 
 const property = ref(null)
 const loading = ref(true)
-const photoUploading = ref(false)
-const localPhoto = ref(null)
 
-// Edit modals
-const showEditDetails = ref(false)
-const showEditMeters = ref(false)
-const showPhotoModal = ref(false)
-
-const editForm = ref({
-  address_line1: '', address_line2: '', city: '', postcode: '',
-  bedrooms: '', bathrooms: '',
-  client_id: null
-})
-
-const metersForm = ref({
-  meter_electricity: '', meter_gas: '', meter_heat: '', meter_water: ''
-})
-
-// Address lookup (same as PropertiesView)
-const addressQuery = ref('')
-const addressResults = ref([])
-const addressSearching = ref(false)
-const showAddressDropdown = ref(false)
-
-async function lookupAddress() {
-  const q = addressQuery.value.trim()
-  if (!q || q.length < 3) return
-  addressSearching.value = true
-  addressResults.value = []
-  try {
-    const isPostcode = /^[A-Z]{1,2}[0-9][0-9A-Z]?\s?[0-9][A-Z]{2}$/i.test(q)
-    if (isPostcode) {
-      const pc = q.replace(/\s/g, '').toUpperCase()
-      const res = await fetch(`https://api.postcodes.io/postcodes/${pc}`)
-      const data = await res.json()
-      if (data.status === 200 && data.result) {
-        const r = data.result
-        addressResults.value = [{ line1: '', line2: '', city: r.admin_district || '', postcode: r.postcode, display: `${r.postcode} — ${r.admin_district || ''}` }]
-      }
-    } else {
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=gb&format=json&addressdetails=1&limit=6`, { headers: { 'Accept-Language': 'en' } })
-      const data = await res.json()
-      addressResults.value = data.map(item => {
-        const a = item.address || {}
-        return {
-          line1: [a.house_number, a.road].filter(Boolean).join(' '),
-          line2: a.suburb || '',
-          city: a.city || a.town || a.village || '',
-          postcode: a.postcode || '',
-          display: item.display_name
-        }
-      }).slice(0, 6)
-    }
-    showAddressDropdown.value = true
-  } catch (e) { toast.error('Address lookup failed') }
-  finally { addressSearching.value = false }
-}
-
-function selectAddress(result) {
-  editForm.value.address_line1 = result.line1
-  editForm.value.address_line2 = result.line2
-  editForm.value.city = result.city
-  editForm.value.postcode = result.postcode
-  addressQuery.value = ''
-  showAddressDropdown.value = false
-  addressResults.value = []
-}
-
-function parseAddress(addressStr) {
-  if (!addressStr) return { address_line1: '', address_line2: '', city: '', postcode: '' }
-  const pcMatch = addressStr.match(/([A-Z]{1,2}[0-9][0-9A-Z]?\s?[0-9][A-Z]{2})\s*$/i)
-  const postcode = pcMatch ? pcMatch[1].toUpperCase() : ''
-  const withoutPc = addressStr.replace(postcode, '').replace(/,\s*$/, '').trim()
-  const parts = withoutPc.split(',').map(s => s.trim()).filter(Boolean)
-  return { address_line1: parts[0] || '', address_line2: parts[1] || '', city: parts[2] || parts[1] || '', postcode }
-}
-
-function buildAddress() {
-  const parts = [editForm.value.address_line1, editForm.value.address_line2, editForm.value.city, editForm.value.postcode].filter(Boolean)
-  return parts.join(', ')
-}
+// Same rule as the server: admins, managers, and the property's own client.
+const canEdit = computed(() =>
+  auth.isAdmin || auth.isManager || (auth.isClient && property.value?.client_id === auth.user?.client_id))
 
 async function fetchProperty() {
   loading.value = true
   try {
-    const res = await api.getProperty(route.params.id)
-    property.value = res.data
-    localPhoto.value = res.data.overview_photo || null
-  } catch (e) {
+    property.value = (await api.getProperty(route.params.id)).data
+  } catch {
     toast.error('Failed to load property')
     router.push('/properties')
-  } finally { loading.value = false }
+  } finally {
+    loading.value = false
+  }
 }
 
-function openEditDetails() {
-  const p = property.value
-  const parsed = parseAddress(p.address)
-  editForm.value = {
-    ...parsed,
-    bedrooms: p.bedrooms ?? '',
-    bathrooms: p.bathrooms ?? '',
-    client_id: p.client_id
-  }
-  addressQuery.value = ''
-  showEditDetails.value = true
-}
-
-async function saveDetails() {
-  const address = buildAddress()
-  if (!address) { toast.warning('Address is required'); return }
-  const payload = {
-    address,
-    bedrooms: editForm.value.bedrooms === '' ? null : Number(editForm.value.bedrooms),
-    bathrooms: editForm.value.bathrooms === '' ? null : Number(editForm.value.bathrooms),
-    client_id: editForm.value.client_id
-  }
+// One field at a time, applied from the server's reply — no reload.
+async function saveField(field, value) {
   try {
-    const res = await api.updateProperty(property.value.id, payload)
-    property.value = res.data
-    toast.success('Property updated')
-    showEditDetails.value = false
-  } catch (e) { toast.error('Failed to update property') }
-}
-
-function openEditMeters() {
-  const p = property.value
-  metersForm.value = {
-    meter_electricity: p.meter_electricity || '',
-    meter_gas: p.meter_gas || '',
-    meter_heat: p.meter_heat || '',
-    meter_water: p.meter_water || ''
+    property.value = (await api.updateProperty(property.value.id, { [field]: value })).data
+  } catch (e) {
+    toast.error('Failed to save')
+    throw e
   }
-  showEditMeters.value = true
 }
 
-async function saveMeters() {
-  try {
-    const res = await api.updateProperty(property.value.id, metersForm.value)
-    property.value = res.data
-    toast.success('Meter locations updated')
-    showEditMeters.value = false
-  } catch (e) { toast.error('Failed to update meters') }
-}
+const ROOM_OPTIONS = [{ value: null, label: '—' }, ...Array.from({ length: 10 }, (_, n) => ({ value: n, label: String(n) }))]
+const METERS = [
+  ['meter_electricity', 'Electricity', 'e.g. Under stairs cupboard'],
+  ['meter_gas', 'Gas', 'e.g. External box, front wall'],
+  ['meter_heat', 'Heat', 'e.g. Boiler cupboard'],
+  ['meter_water', 'Water', 'e.g. Under kitchen sink'],
+]
 
-async function handlePhotoUpload(e) {
+// ── Address (modal: it has the lookup) ─────────────────────────────────────
+const showAddress = ref(false)
+
+// ── Cover photo ────────────────────────────────────────────────────────────
+const showPhoto = ref(false)
+const photoDraft = ref(null)
+const photoSaving = ref(false)
+function openPhoto() { photoDraft.value = property.value.overview_photo || null; showPhoto.value = true }
+async function onPhotoFile(e) {
   const file = e.target.files[0]
+  e.target.value = ''
   if (!file) return
-  photoUploading.value = true
+  if (file.size > 30 * 1024 * 1024) { toast.error('Photo must be under 30MB'); return }
+  try { photoDraft.value = await imageFileToDataUrl(file) }
+  catch { toast.error('Could not read that photo') }
+}
+async function savePhoto() {
+  photoSaving.value = true
   try {
-    const formData = new FormData()
-    formData.append('photo', file)
-    const res = await api.uploadPropertyPhoto(property.value.id, formData)
-    localPhoto.value = res.data.overview_photo
-    property.value.overview_photo = res.data.overview_photo
-    toast.success('Photo uploaded')
-  } catch (e) { toast.error('Failed to upload photo') }
-  finally { photoUploading.value = false }
+    await saveField('overview_photo', photoDraft.value)
+    toast.success(photoDraft.value ? 'Photo saved' : 'Photo removed')
+    showPhoto.value = false
+  } catch { /* toast shown */ }
+  finally { photoSaving.value = false }
 }
 
-async function removePhoto() {
-  try {
-    await api.updateProperty(property.value.id, { overview_photo: null })
-    localPhoto.value = null
-    property.value.overview_photo = null
-    showPhotoModal.value = false
-    toast.success('Photo removed')
-  } catch (e) { toast.error('Failed to remove photo') }
-}
-
-const inspectionCount = computed(() => property.value?.inspections?.length || 0)
-
-const hasMeters = computed(() => {
-  const p = property.value
-  return p && (p.meter_electricity || p.meter_gas || p.meter_heat || p.meter_water)
-})
+const mapUrl = computed(() => `https://www.google.com/maps/search/${encodeURIComponent(property.value?.address || '')}`)
+const inspections = computed(() => property.value?.inspections || [])
 
 onMounted(fetchProperty)
 </script>
 
 <template>
-  <div v-if="loading" class="loading-screen">
-    <div class="ring"></div>
-    <p>Loading property…</p>
+  <div v-if="loading" class="pd-loading" aria-busy="true">
+    <div class="pd-skel pd-skel--head"></div>
+    <div class="pd-grid"><div class="pd-skel"></div><div class="pd-skel"></div></div>
   </div>
 
-  <div v-else-if="property" class="shell">
-
-    <!-- Main content -->
-    <main class="main">
-      <div class="nav-row">
-        <button class="back-btn" @click="router.push('/properties')">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
-          Properties
-        </button>
+  <div v-else-if="property" class="pd">
+    <header class="pd-head">
+      <RouterLink to="/properties" class="pd-back">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+        Properties
+      </RouterLink>
+      <div class="pd-title-row">
+        <div class="pd-title">
+          <h1>{{ property.address }}</h1>
+          <div class="pd-sub">
+            <span v-if="property.client_name" class="pd-client">{{ property.client_name }}</span>
+            <a :href="mapUrl" target="_blank" rel="noopener" class="pd-map">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+              Map
+            </a>
+          </div>
+        </div>
+        <BaseButton v-if="canEdit" size="sm" @click="showAddress = true">Edit address</BaseButton>
       </div>
-      <div class="content-grid">
+    </header>
 
-        <!-- ── Left column ── -->
-        <div class="left-col">
+    <div class="pd-grid">
+      <div class="pd-col">
+        <BaseCard flush>
+          <component
+            :is="canEdit ? 'button' : 'div'"
+            :type="canEdit ? 'button' : undefined"
+            :class="['pd-photo', { 'is-empty': !property.overview_photo, 'is-editable': canEdit }]"
+            :aria-label="canEdit ? 'Change cover photo' : undefined"
+            @click="canEdit && openPhoto()"
+          >
+            <img v-if="property.overview_photo" :src="property.overview_photo" alt="Property photo" />
+            <span v-else class="pd-photo-empty">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              No cover photo<small v-if="canEdit">Click to add one</small>
+            </span>
+            <span v-if="canEdit && property.overview_photo" class="pd-photo-hint">Change photo</span>
+          </component>
+        </BaseCard>
 
-          <!-- Property photo -->
-          <div class="info-card photo-card">
-            <div class="card-header">
-              <h3>Property Photo</h3>
-              <button class="btn-edit" @click="showPhotoModal = true">{{ localPhoto ? 'Edit' : 'Add Photo' }}</button>
-            </div>
-            <div class="photo-card-body">
-              <img v-if="localPhoto" :src="localPhoto" alt="Property photo" class="property-photo-img" />
-              <div v-else class="photo-placeholder">
-                <p>No photo yet</p>
-              </div>
-            </div>
+        <BaseCard title="Details">
+          <div class="pd-fields">
+            <InlineField
+              label="Bedrooms" type="select" :options="ROOM_OPTIONS"
+              :model-value="property.bedrooms" :readonly="!canEdit"
+              :save="v => saveField('bedrooms', v)"
+            />
+            <InlineField
+              label="Bathrooms" type="select" :options="ROOM_OPTIONS"
+              :model-value="property.bathrooms" :readonly="!canEdit"
+              :save="v => saveField('bathrooms', v)"
+            />
           </div>
+        </BaseCard>
 
-          <!-- Property details -->
-          <div class="info-card">
-            <div class="card-header">
-              <h3>Property Details</h3>
-              <div class="card-header-actions">
-                <a :href="`https://maps.google.com/?q=${encodeURIComponent(property.address)}`" target="_blank" class="btn-map-icon" title="Open in Google Maps">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-                </a>
-                <button class="btn-edit" @click="openEditDetails">Edit</button>
-              </div>
-            </div>
-            <div class="card-content">
-              <div class="detail-row">
-                <strong>Address</strong>
-                <span>{{ property.address }}</span>
-              </div>
-              <div v-if="property.bedrooms != null" class="detail-row">
-                <strong>Bedrooms</strong>
-                <span>{{ property.bedrooms }}</span>
-              </div>
-              <div v-if="property.bathrooms != null" class="detail-row">
-                <strong>Bathrooms</strong>
-                <span>{{ property.bathrooms }}</span>
-              </div>
-            </div>
+        <BaseCard title="Meter locations">
+          <div class="pd-meters">
+            <InlineField
+              v-for="[key, label, ph] in METERS" :key="key"
+              :label="label" :model-value="property[key]" :readonly="!canEdit"
+              :input-attrs="{ placeholder: ph }" empty-value=""
+              :save="v => saveField(key, v)"
+            />
           </div>
-
-          <!-- Portfolio -->
-          <div class="info-card" v-if="property.client_name">
-            <div class="card-header">
-              <h3>Client</h3>
-            </div>
-            <div class="card-content">
-              <div class="detail-row">
-                <strong>Client</strong>
-                <span>{{ property.client_name }}</span>
-              </div>
-              <div v-if="property.client_company" class="detail-row">
-                <strong>Company</strong>
-                <span>{{ property.client_company }}</span>
-              </div>
-            </div>
-          </div>
-
-        </div>
-
-        <!-- ── Right column ── -->
-        <div class="right-col">
-
-          <!-- Meter locations -->
-          <div class="info-card">
-            <div class="card-header">
-              <h3>Meter Locations</h3>
-              <button class="btn-edit" @click="openEditMeters">Edit</button>
-            </div>
-            <div class="card-content">
-              <div v-if="hasMeters">
-                <div v-if="property.meter_electricity" class="meter-row">
-                  <span class="meter-lbl">Electricity</span>
-                  <div class="meter-value">{{ property.meter_electricity }}</div>
-                </div>
-                <div v-if="property.meter_gas" class="meter-row">
-                  <span class="meter-lbl">Gas</span>
-                  <div class="meter-value">{{ property.meter_gas }}</div>
-                </div>
-                <div v-if="property.meter_heat" class="meter-row">
-                  <span class="meter-lbl">Heat</span>
-                  <div class="meter-value">{{ property.meter_heat }}</div>
-                </div>
-                <div v-if="property.meter_water" class="meter-row">
-                  <span class="meter-lbl">Water</span>
-                  <div class="meter-value">{{ property.meter_water }}</div>
-                </div>
-              </div>
-              <p v-else class="empty-hint">No meter locations recorded yet.</p>
-            </div>
-          </div>
-
-          <!-- Inspection history -->
-          <div class="info-card">
-            <div class="card-header">
-              <h3>Inspection History</h3>
-              <span class="count-badge">{{ inspectionCount }}</span>
-            </div>
-            <div class="card-content card-content-flush">
-              <div v-if="property.inspections && property.inspections.length">
-                <div
-                  v-for="insp in property.inspections"
-                  :key="insp.id"
-                  class="insp-row"
-                  @click="router.push(`/inspections/${insp.id}`)"
-                >
-                  <div class="insp-row-left">
-                    <div class="insp-type">{{ insp.inspection_type?.replace(/_/g, ' ').toUpperCase() }}</div>
-                    <div class="insp-date">{{ insp.conduct_date ? new Date(insp.conduct_date).toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' }) : 'No date set' }}</div>
-                  </div>
-                  <div class="insp-status-chip" :class="`status-${insp.status}`">{{ insp.status }}</div>
-                  <svg class="insp-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-                </div>
-              </div>
-              <div v-else class="empty-hint" style="padding: 20px 24px;">No inspections recorded for this property.</div>
-            </div>
-          </div>
-
-        </div>
+        </BaseCard>
       </div>
-    </main>
 
-    <!-- ═══ MODALS ═══ -->
+      <div class="pd-col">
+        <BaseCard title="Inspections" :subtitle="inspections.length ? String(inspections.length) : ''" flush>
+          <ul v-if="inspections.length" class="pd-insp">
+            <li v-for="i in inspections" :key="i.id">
+              <RouterLink :to="`/inspections/${i.id}`" class="pd-insp-row">
+                <span class="pd-insp-main">
+                  <strong>{{ typeLabel(i.inspection_type) }}</strong>
+                  <span>{{ i.conduct_date ? formatUKDate(i.conduct_date) : 'No date set' }}</span>
+                </span>
+                <StatusBadge :status="i.status" />
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="pd-chev" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+              </RouterLink>
+            </li>
+          </ul>
+          <p v-else class="pd-none">No inspections for this property yet.</p>
+        </BaseCard>
+      </div>
+    </div>
 
-    <!-- Photo modal -->
-    <div v-if="showPhotoModal" class="modal-overlay" @click.self="showPhotoModal = false">
-      <div class="modal">
-        <div class="modal-header">
-          <h2>Property Photo</h2>
-          <button @click="showPhotoModal = false" class="btn-close">✕</button>
-        </div>
-        <div class="modal-body">
-          <div v-if="localPhoto" class="photo-preview">
-            <img :src="localPhoto" class="photo-preview-img" alt="Current photo" />
-            <button class="photo-remove-btn" @click="removePhoto">Remove Photo</button>
-          </div>
-          <div v-if="photoUploading" class="upload-hint">Uploading…</div>
-          <label class="photo-upload-label">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            {{ localPhoto ? 'Replace Photo' : 'Upload Photo' }}
-            <input type="file" accept="image/*" style="display:none" @change="handlePhotoUpload" />
+    <PropertyFormModal v-model="showAddress" :property="property" address-only @saved="p => (property = p)" />
+
+    <BaseModal v-model="showPhoto" title="Cover photo" size="sm">
+      <div class="pd-photo-edit">
+        <img v-if="photoDraft" :src="photoDraft" alt="Preview" />
+        <p v-else class="pd-none">No photo. It appears on the report's cover page.</p>
+        <div class="pd-photo-actions">
+          <label class="pd-file">
+            {{ photoDraft ? 'Choose a different photo' : 'Choose a photo' }}
+            <input type="file" accept="image/*" hidden @change="onPhotoFile" />
           </label>
-        </div>
-        <div class="modal-footer">
-          <button @click="showPhotoModal = false" class="btn-secondary">Close</button>
+          <BaseButton v-if="photoDraft" size="sm" variant="danger" @click="photoDraft = null">Remove</BaseButton>
         </div>
       </div>
-    </div>
-
-    <!-- Edit Details modal -->
-    <div v-if="showEditDetails" class="modal-overlay" @click.self="showEditDetails = false">
-      <div class="modal">
-        <div class="modal-header">
-          <h2>Edit Property Details</h2>
-          <button @click="showEditDetails = false" class="btn-close">✕</button>
-        </div>
-        <div class="modal-body">
-          <div class="col-section-title">Address</div>
-          <div class="form-group">
-            <label>Address Lookup</label>
-            <div class="addr-lookup-row">
-              <input v-model="addressQuery" type="text" placeholder="Search by address or postcode…" class="addr-search-input" @keydown.enter.prevent="lookupAddress" />
-              <button type="button" class="btn-lookup" @click="lookupAddress" :disabled="addressSearching">{{ addressSearching ? '…' : 'Search' }}</button>
-            </div>
-            <div v-if="showAddressDropdown && addressResults.length" class="addr-dropdown">
-              <div v-for="(r, i) in addressResults" :key="i" class="addr-option" @click="selectAddress(r)">{{ r.display }}</div>
-            </div>
-          </div>
-          <div class="form-group"><label>Address Line 1</label><input v-model="editForm.address_line1" type="text" /></div>
-          <div class="form-group"><label>Address Line 2</label><input v-model="editForm.address_line2" type="text" /></div>
-          <div class="form-row">
-            <div class="form-group"><label>City</label><input v-model="editForm.city" type="text" /></div>
-            <div class="form-group"><label>Postcode</label><input v-model="editForm.postcode" type="text" /></div>
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label>Bedrooms</label>
-              <select v-model="editForm.bedrooms">
-                <option value="">—</option>
-                <option v-for="n in 10" :key="n" :value="n-1">{{ n-1 }}</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Bathrooms</label>
-              <select v-model="editForm.bathrooms">
-                <option value="">—</option>
-                <option v-for="n in 10" :key="n" :value="n-1">{{ n-1 }}</option>
-              </select>
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button @click="showEditDetails = false" class="btn-secondary">Cancel</button>
-          <button @click="saveDetails" class="btn-primary">Save Changes</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Edit Meters modal -->
-    <div v-if="showEditMeters" class="modal-overlay" @click.self="showEditMeters = false">
-      <div class="modal">
-        <div class="modal-header">
-          <h2>Meter Locations</h2>
-          <button @click="showEditMeters = false" class="btn-close">✕</button>
-        </div>
-        <div class="modal-body">
-          <div class="meter-edit-grid">
-            <div class="meter-edit-row">
-              <span class="meter-lbl-lg">Electricity</span>
-              <div class="form-group" style="flex:1">
-                <label>Electricity Meter</label>
-                <input v-model="metersForm.meter_electricity" type="text" placeholder="e.g. Under stairs cupboard" />
-              </div>
-            </div>
-            <div class="meter-edit-row">
-              <span class="meter-lbl-lg">Gas</span>
-              <div class="form-group" style="flex:1">
-                <label>Gas Meter</label>
-                <input v-model="metersForm.meter_gas" type="text" placeholder="e.g. External box on front wall" />
-              </div>
-            </div>
-            <div class="meter-edit-row">
-              <span class="meter-lbl-lg">Heat</span>
-              <div class="form-group" style="flex:1">
-                <label>Heat Meter</label>
-                <input v-model="metersForm.meter_heat" type="text" placeholder="e.g. Boiler cupboard" />
-              </div>
-            </div>
-            <div class="meter-edit-row">
-              <span class="meter-lbl-lg">Water</span>
-              <div class="form-group" style="flex:1">
-                <label>Water Meter</label>
-                <input v-model="metersForm.meter_water" type="text" placeholder="e.g. Under kitchen sink" />
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button @click="showEditMeters = false" class="btn-secondary">Cancel</button>
-          <button @click="saveMeters" class="btn-primary">Save</button>
-        </div>
-      </div>
-    </div>
-
+      <template #footer>
+        <BaseButton variant="ghost" @click="showPhoto = false">Cancel</BaseButton>
+        <BaseButton variant="primary" :loading="photoSaving" :disabled="photoDraft === (property.overview_photo || null)" @click="savePhoto">Save</BaseButton>
+      </template>
+    </BaseModal>
   </div>
 </template>
 
 <style scoped>
-* { box-sizing: border-box; }
+.pd { max-width: 1100px; }
+.pd-head { margin-bottom: var(--space-5); }
+.pd-back { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-sm); color: var(--text-muted); text-decoration: none; margin-bottom: var(--space-2); }
+.pd-back:hover { color: var(--primary); }
+.pd-title-row { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
+.pd-title h1 { font-size: 20px; font-weight: 700; color: var(--text); margin: 0; line-height: 1.3; }
+.pd-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-top: 4px; font-size: var(--text-sm); }
+.pd-client { color: var(--primary); font-weight: 600; }
+.pd-map { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); text-decoration: none; }
+.pd-map:hover { color: var(--primary); }
 
-/* Layout */
-.loading-screen { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; gap: 14px; }
-.ring { width: 36px; height: 36px; border: 3px solid #e2e8f0; border-top-color: #6366f1; border-radius: 50%; animation: spin 0.7s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.loading-screen p { font-size: 14px; color: #64748b; }
+.pd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); align-items: start; }
+.pd-col { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 
-.shell { display: flex; flex-direction: column; min-height: 100vh; background: #f1f5f9; }
+.pd-photo { position: relative; display: block; width: 100%; padding: 0; border: none; background: var(--bg-subtle); aspect-ratio: 16 / 9; overflow: hidden; font: inherit; }
+.pd-photo.is-empty { aspect-ratio: auto; height: 140px; }
+.pd-photo.is-editable { cursor: pointer; }
+.pd-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pd-photo-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--text-muted); font-size: var(--text-sm); }
+.pd-photo-empty small { font-size: var(--text-xs); color: var(--text-faint); }
+.pd-photo-hint { position: absolute; right: 10px; bottom: 10px; padding: 4px 10px; border-radius: 999px; background: rgba(15, 23, 42, .7); color: #fff; font-size: var(--text-xs); opacity: 0; transition: opacity .15s; }
+.pd-photo.is-editable:hover .pd-photo-hint, .pd-photo.is-editable:focus-visible .pd-photo-hint { opacity: 1; }
+.pd-photo:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 
-/* Main */
-.main { padding: 24px 32px 60px; }
+.pd-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.pd-meters { display: flex; flex-direction: column; gap: var(--space-3); }
 
-.nav-row { display: flex; align-items: center; margin-bottom: 20px; }
-.back-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; background: white; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 12px; font-weight: 500; color: #64748b; cursor: pointer; transition: all 0.15s; }
-.back-btn:hover { background: #f8fafc; color: #1e293b; border-color: #cbd5e1; }
+.pd-insp { list-style: none; margin: 0; padding: 0; }
+.pd-insp li + li { border-top: 1px solid var(--border-light); }
+.pd-insp-row { display: flex; align-items: center; gap: var(--space-3); padding: 11px 16px; text-decoration: none; color: inherit; }
+.pd-insp-row:hover { background: var(--bg-subtle); }
+.pd-insp-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.pd-insp-main strong { font-size: var(--text-sm); font-weight: 600; color: var(--text); }
+.pd-insp-main span { font-size: var(--text-xs); color: var(--text-muted); }
+.pd-chev { color: var(--text-faint); flex-shrink: 0; }
+.pd-none { margin: 0; padding: 16px; font-size: var(--text-sm); color: var(--text-muted); font-style: italic; }
 
-/* Card header actions group */
-.card-header-actions { display: flex; align-items: center; gap: 8px; }
-.btn-map-icon { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; color: #2563eb; text-decoration: none; transition: all 0.15s; flex-shrink: 0; }
-.btn-map-icon:hover { background: #dbeafe; border-color: #93c5fd; }
-.content-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; max-width: 1100px; }
-.left-col, .right-col { display: flex; flex-direction: column; gap: 20px; }
+.pd-photo-edit { display: flex; flex-direction: column; gap: var(--space-3); }
+.pd-photo-edit img { width: 100%; max-height: 260px; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--border-light); }
+.pd-photo-edit .pd-none { padding: 0; }
+.pd-photo-actions { display: flex; align-items: center; gap: var(--space-2); }
+.pd-file { display: inline-flex; padding: 7px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 600; color: var(--text); cursor: pointer; background: #fff; }
+.pd-file:hover { border-color: var(--primary); color: var(--primary); }
 
-/* Info cards */
-.info-card { background: white; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); overflow: hidden; border: 1px solid #e8ecf1; }
-.card-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid #f1f5f9; background: transparent; }
-.card-header h3 { font-size: 11px; font-weight: 700; color: #94a3b8; margin: 0; text-transform: uppercase; letter-spacing: 0.07em; }
-.btn-edit { padding: 7px 12px; background: transparent; color: #6366f1; border: 1px solid #e0e7ff; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer; transition: all 0.15s; }
-.btn-edit:hover { background: #eef2ff; border-color: #a5b4fc; }
-.card-content { padding: 20px; }
-.card-content-flush { padding: 0; }
-.count-badge { background: #e0e7ff; color: #4338ca; border-radius: 12px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
-
-/* Detail rows */
-.detail-row { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid #f8fafc; font-size: 13px; align-items: flex-start; }
-.detail-row:last-child { border-bottom: none; }
-.detail-row strong { color: #64748b; min-width: 90px; font-size: 12px; flex-shrink: 0; }
-.detail-row span { color: #1e293b; }
-
-/* Feature chips */
-
-/* Photo card */
-.photo-card .card-content { padding: 0; }
-.photo-card-body { position: relative; }
-.property-photo-img { width: 100%; height: auto; max-height: 260px; object-fit: cover; display: block; }
-.photo-placeholder { height: 180px; background: linear-gradient(135deg, #1e3a5f 0%, #1e293b 100%); display: flex; flex-direction: column; align-items: center; justify-content: center; color: white; gap: 8px; }
-.photo-icon { font-size: 40px; }
-.photo-placeholder p { font-size: 13px; font-weight: 500; opacity: 0.7; }
-
-/* Meters */
-.meter-row { display: flex; align-items: center; gap: 0; padding: 8px 0; border-bottom: 1px solid #f8fafc; }
-.meter-lbl { font-size: 11px; font-weight: 600; color: #64748b; width: 80px; flex-shrink: 0; text-transform: uppercase; letter-spacing: 0.3px; }
-.meter-row:last-child { border-bottom: none; }
-.meter-icon { font-size: 16px; flex-shrink: 0; margin-top: 1px; }
-.meter-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #94a3b8; margin-bottom: 2px; }
-.meter-value { font-size: 13px; color: #1e293b; }
-.empty-hint { font-size: 13px; color: #94a3b8; font-style: italic; }
-
-/* Inspection history */
-.insp-row { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid #f8fafc; cursor: pointer; transition: background 0.1s; }
-.insp-row:hover { background: #fafbff; }
-.insp-row:last-child { border-bottom: none; }
-.insp-row-left { flex: 1; }
-.insp-type { font-size: 12px; font-weight: 700; color: #1e293b; }
-.insp-date { font-size: 11px; color: #64748b; margin-top: 1px; }
-.insp-arrow { color: #cbd5e1; flex-shrink: 0; }
-.insp-status-chip { padding: 3px 8px; border-radius: 10px; font-size: 10px; font-weight: 700; text-transform: capitalize; flex-shrink: 0; }
-.status-created   { background: #f1f5f9; color: #64748b; }
-.status-scheduled { background: #eff6ff; color: #1d4ed8; }
-.status-active    { background: #fef9c3; color: #a16207; }
-.status-processing{ background: #fdf4ff; color: #9333ea; }
-.status-review    { background: #fff7ed; color: #c2410c; }
-.status-complete  { background: #f0fdf4; color: #16a34a; }
-
-/* ── Modal ── */
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 20px; }
-.modal { background: white; border-radius: 12px; max-height: 92vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.2); width: min(500px, 95vw); }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 22px; border-bottom: 1px solid #e5e7eb; position: sticky; top: 0; background: white; z-index: 1; }
-.modal-header h2 { font-size: 15px; font-weight: 700; color: #0f172a; }
-.btn-close { background: none; border: none; font-size: 16px; color: #94a3b8; cursor: pointer; padding: 4px 7px; border-radius: 4px; }
-.btn-close:hover { background: #f1f5f9; }
-.modal-body { padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }
-.modal-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid #e5e7eb; background: #f8fafc; }
-
-/* Two-col modal */
-
-/* Form */
-.form-group { display: flex; flex-direction: column; gap: 4px; }
-.form-group label { font-size: 11px; font-weight: 700; color: #374151; }
-.form-group input, .form-group select { padding: 7px 10px; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 13px; font-family: inherit; color: #1e293b; background: white; width: 100%; }
-.form-group input:focus, .form-group select:focus { outline: none; border-color: #6366f1; }
-.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.btn-primary { padding: 7px 16px; background: #6366f1; color: white; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
-.btn-primary:hover { background: #4f46e5; }
-.btn-secondary { padding: 7px 14px; background: white; color: #64748b; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
-
-/* Address lookup */
-.addr-lookup-row { display: flex; gap: 6px; }
-.addr-search-input { flex: 1; padding: 7px 10px; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 13px; font-family: inherit; color: #1e293b; }
-.addr-search-input:focus { outline: none; border-color: #6366f1; }
-.btn-lookup { padding: 7px 14px; background: #6366f1; color: white; border: none; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
-.btn-lookup:hover:not(:disabled) { background: #4f46e5; }
-.btn-lookup:disabled { background: #94a3b8; cursor: not-allowed; }
-.addr-dropdown { margin-top: 4px; background: white; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.12); overflow: hidden; max-height: 200px; overflow-y: auto; }
-.addr-option { padding: 9px 12px; font-size: 12px; color: #1e293b; cursor: pointer; border-bottom: 1px solid #f8fafc; line-height: 1.4; }
-.addr-option:hover { background: #f0f4ff; color: #4338ca; }
-.addr-option:last-child { border-bottom: none; }
-
-/* Toggles */
-
-/* Meter edit */
-.meter-edit-grid { display: flex; flex-direction: column; gap: 14px; }
-.meter-edit-row { display: flex; align-items: center; gap: 12px; }
-.meter-lbl-lg { font-size: 12px; font-weight: 600; color: #64748b; width: 90px; flex-shrink: 0; text-transform: uppercase; }
-
-/* Photo modal */
-.photo-preview { display: flex; flex-direction: column; gap: 10px; margin-bottom: 6px; }
-.photo-preview-img { width: 100%; max-height: 240px; object-fit: cover; border-radius: 8px; border: 1px solid #e2e8f0; }
-.photo-remove-btn { background: #fee2e2; color: #dc2626; border: none; border-radius: 6px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; align-self: flex-start; }
-.photo-remove-btn:hover { background: #fecaca; }
-.upload-hint { font-size: 13px; color: #94a3b8; }
-.photo-upload-label { display: inline-flex; align-items: center; gap: 7px; padding: 8px 16px; background: #6366f1; color: white; border-radius: 7px; font-size: 13px; font-weight: 600; cursor: pointer; }
-.photo-upload-label:hover { background: #4f46e5; }
+.pd-loading { max-width: 1100px; }
+.pd-skel { height: 220px; border-radius: var(--radius-lg); background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%); background-size: 800px 100%; animation: pd-shimmer 1.4s infinite linear; }
+.pd-skel--head { height: 56px; margin-bottom: var(--space-5); max-width: 480px; }
+@keyframes pd-shimmer { from { background-position: -400px 0; } to { background-position: 400px 0; } }
 
 @media (max-width: 768px) {
-  .content-grid { grid-template-columns: 1fr; }
-  .main { padding: 16px 14px 40px; }
+  .pd-grid { grid-template-columns: 1fr; }
+  .pd-title-row { flex-direction: column; }
+  .pd-title h1 { font-size: 18px; }
 }
-
-/* ══════════════════════════════════════
-   MOBILE  ≤ 768px
-══════════════════════════════════════ */
-@media (max-width: 768px) {
-
-  /* Header */
-  .detail-header,
-  .property-header {
-    flex-direction: column;
-    gap: 10px;
-    margin-bottom: 12px;
-  }
-
-  /* 2-col content → single col */
-  .content-grid,
-  .property-grid {
-    grid-template-columns: 1fr !important;
-    gap: 10px;
-  }
-
-  /* Overview photo: taller on mobile for visual impact */
-  .overview-photo-area,
-  .property-overview {
-    height: 200px !important;
-    border-radius: 10px;
-  }
-
-  /* Panels: compact */
-  .info-panel,
-  .detail-panel {
-    border-radius: 10px;
-  }
-
-  /* Address lookup */
-  .address-dropdown {
-    position: fixed;
-    left: 14px;
-    right: 14px;
-    top: auto;
-    width: auto;
-    max-height: 50vh;
-    z-index: 500;
-  }
-
-  /* Modals → bottom sheets */
-  .modal-overlay {
-    align-items: flex-end;
-    padding: 0;
-  }
-  .modal,
-  .edit-modal {
-    border-radius: 20px 20px 0 0;
-    max-width: 100%;
-    max-height: 94vh;
-  }
-
-  .form-cols {
-    grid-template-columns: 1fr !important;
-  }
-
-  /* Feature toggles */
-  .feature-toggles {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  /* Action buttons */
-  .property-actions {
-    flex-wrap: wrap;
-  }
-  .property-actions .btn-primary,
-  .property-actions .btn-secondary {
-    flex: 1;
-    text-align: center;
-    justify-content: center;
-  }
-}
-
 </style>

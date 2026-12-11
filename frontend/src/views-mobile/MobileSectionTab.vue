@@ -21,6 +21,9 @@ import {
   saveRecording,
 } from '../services/offline'
 import { saveAudioToFilesystem, savePhotoToFilesystem } from '../services/sync'
+import { useToast } from '../composables/useToast'
+
+const toast = useToast()
 
 const props = defineProps({
   tab:              { type: Object, required: true },
@@ -193,7 +196,7 @@ async function toggleRecording(sid, rid, label) {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true })
   } catch {
-    alert('Microphone access denied — please allow microphone permission in settings')
+    toast.error('Microphone access denied — allow microphone permission in your phone settings')
     return
   }
 

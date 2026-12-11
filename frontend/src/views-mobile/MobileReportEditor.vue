@@ -76,7 +76,6 @@ const rooms = computed(() =>
 const tabs = computed(() => [
   ...fixedSections.value.map(s => ({ type: 'fixed', section: s, id: s.id, label: s.name })),
   ...rooms.value.map(r      => ({ type: 'room',  section: r, id: r.id, label: r.name })),
-  { type: 'add', id: '__add__', label: '+ Add' },
 ])
 
 // Short display label for tabs (truncate)
@@ -115,15 +114,6 @@ async function doSave() {
   setTimeout(() => { saved.value = false }, 2000)
 }
 
-// ── Add room / section ────────────────────────────────────────────────
-function handleAddTab() {
-  // For now show an action sheet (native) or a simple prompt
-  // Full implementation: show a bottom sheet with options:
-  // "Add Room" | "Add Fixed Section"
-  // These would add extra items to reportData and refresh tabs
-  alert('Add Room / Section — bottom sheet coming in next build')
-}
-
 // ── Swipe between tabs ────────────────────────────────────────────────
 function onTouchStart(e) { touchStartX = e.touches[0].clientX }
 function onTouchEnd(e) {
@@ -159,7 +149,7 @@ function onTouchEnd(e) {
           :key="tab.id"
           class="mre-tab"
           :class="{ active: activeTab === idx, 'tab-add': tab.type === 'add' }"
-          @click="tab.type === 'add' ? handleAddTab() : (activeTab = idx)"
+          @click="activeTab = idx"
           role="tab"
         >
           {{ tabShortLabel(tab.label) }}

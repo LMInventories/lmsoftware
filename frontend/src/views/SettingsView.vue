@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import TemplatesSettings      from '../components/settings/TemplatesSettings.vue'
 import GeneralSettings        from '../components/settings/GeneralSettings.vue'
 import ReportsSettings        from '../components/settings/ReportsSettings.vue'
@@ -11,132 +11,91 @@ import FixedSectionsSettings   from './settings/FixedSectionsSettings.vue'
 import MidtermSectionsSettings from './settings/MidtermSectionsSettings.vue'
 import HeadsUpSectionsSettings from './settings/HeadsUpSectionsSettings.vue'
 
-const activeTab = ref(localStorage.getItem('settings_tab') || 'general')
-function setTab(id) { activeTab.value = id; localStorage.setItem('settings_tab', id) }
-
-const tabs = [
-  { id: 'general',        label: 'General'        },
-  { id: 'reports',        label: 'Reports'        },
-  { id: 'actions',        label: 'Actions'        },
-  { id: 'templates',      label: 'Templates'      },
-  { id: 'fixed-sections',   label: 'Fixed Sections'   },
-  { id: 'midterm-sections',  label: 'Midterm Sections'  },
-  { id: 'headsup-sections', label: 'Heads-Up Sections' },
-  { id: 'transcription',    label: 'Transcription'    },
-  { id: 'emails',         label: 'Emails'         },
-  { id: 'integrations',   label: 'Integrations'   },
+const GROUPS = [
+  { label: 'Company', tabs: [
+    { id: 'general', label: 'General', component: GeneralSettings },
+    { id: 'reports', label: 'Reports', component: ReportsSettings },
+  ] },
+  { label: 'Templates & sections', tabs: [
+    { id: 'templates', label: 'Templates', component: TemplatesSettings },
+    { id: 'fixed-sections', label: 'Fixed sections', component: FixedSectionsSettings },
+    { id: 'midterm-sections', label: 'Midterm sections', component: MidtermSectionsSettings },
+    { id: 'headsup-sections', label: 'Heads-up sections', component: HeadsUpSectionsSettings },
+    { id: 'actions', label: 'Actions', component: ActionsSettings },
+  ] },
+  { label: 'Communication', tabs: [
+    { id: 'emails', label: 'Emails', component: EmailsSettings },
+    { id: 'integrations', label: 'Integrations', component: IntegrationsSettings },
+  ] },
+  { label: 'AI', tabs: [
+    { id: 'transcription', label: 'Transcription', component: TranscriptionSettings },
+  ] },
 ]
+const ALL = GROUPS.flatMap(g => g.tabs)
+
+const saved = localStorage.getItem('settings_tab')
+const activeTab = ref(ALL.some(t => t.id === saved) ? saved : 'general')
+function setTab(id) { activeTab.value = id; localStorage.setItem('settings_tab', id) }
+const active = computed(() => ALL.find(t => t.id === activeTab.value))
 </script>
 
 <template>
-  <div class="page">
-    <div class="page-header">
-      <h1>Settings</h1>
-    </div>
+  <div class="sv">
+    <h1 class="sv-title">Settings</h1>
 
-    <div class="settings-shell">
-      <!-- Tab rail -->
-      <div class="tab-rail">
-        <button
-          v-for="tab in tabs"
-          :key="tab.id"
-          class="tab-btn"
-          :class="{ active: activeTab === tab.id }"
-          @click="setTab(tab.id)"
-        >
-          <span class="tab-label">{{ tab.label }}</span>
-        </button>
-      </div>
+    <div class="sv-shell">
+      <nav class="sv-rail" aria-label="Settings sections">
+        <div v-for="g in GROUPS" :key="g.label" class="sv-group">
+          <div class="sv-group-label">{{ g.label }}</div>
+          <button
+            v-for="t in g.tabs" :key="t.id" type="button"
+            :class="['sv-tab', { on: activeTab === t.id }]"
+            :aria-current="activeTab === t.id ? 'page' : undefined"
+            @click="setTab(t.id)"
+          >{{ t.label }}</button>
+        </div>
+      </nav>
 
-      <!-- Content pane -->
-      <div class="tab-pane">
-        <GeneralSettings        v-if="activeTab === 'general'"         />
-        <ReportsSettings        v-if="activeTab === 'reports'"         />
-        <ActionsSettings        v-if="activeTab === 'actions'"         />
-        <TemplatesSettings      v-if="activeTab === 'templates'"       />
-        <FixedSectionsSettings   v-if="activeTab === 'fixed-sections'"   />
-        <MidtermSectionsSettings v-if="activeTab === 'midterm-sections'"  />
-        <HeadsUpSectionsSettings v-if="activeTab === 'headsup-sections'" />
-        <TranscriptionSettings  v-if="activeTab === 'transcription'"   />
-        <EmailsSettings         v-if="activeTab === 'emails'"          />
-        <IntegrationsSettings   v-if="activeTab === 'integrations'"    />
-      </div>
+      <label class="sv-picker">
+        <span>Section</span>
+        <select :value="activeTab" @change="setTab($event.target.value)">
+          <optgroup v-for="g in GROUPS" :key="g.label" :label="g.label">
+            <option v-for="t in g.tabs" :key="t.id" :value="t.id">{{ t.label }}</option>
+          </optgroup>
+        </select>
+      </label>
+
+      <section class="sv-pane">
+        <component :is="active.component" :key="active.id" />
+      </section>
     </div>
   </div>
 </template>
 
 <style scoped>
-.page {
-  max-width: 1300px;
-}
+.sv { max-width: 1300px; }
+.sv-title { font-size: 21px; font-weight: 700; color: var(--text); margin: 0 0 var(--space-4); }
 
-.page-header {
-  margin-bottom: 20px;
-}
+.sv-shell { display: grid; grid-template-columns: 200px minmax(0, 1fr); background: #fff; border: 1px solid var(--border-light); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); overflow: hidden; }
 
-.page-header h1 {
-  font-size: 22px;
-  font-weight: 700;
-  color: #1e293b;
-}
+.sv-rail { padding: var(--space-3) var(--space-2); border-right: 1px solid var(--border-light); background: var(--bg-subtle); display: flex; flex-direction: column; gap: var(--space-4); }
+.sv-group { display: flex; flex-direction: column; gap: 1px; }
+.sv-group-label { padding: 0 10px 4px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.sv-tab { text-align: left; padding: 7px 10px; border: none; border-radius: var(--radius-sm); background: none; font: inherit; font-size: var(--text-sm); font-weight: 500; color: var(--text-label); cursor: pointer; }
+.sv-tab:hover { background: #fff; color: var(--text); }
+.sv-tab.on { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+.sv-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 
-/* ── Shell ────────────────────────────────────────────────── */
-.settings-shell {
-  background: white;
-  border-radius: 12px;
-  border: 1px solid #e8ecf1;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
+.sv-picker { display: none; }
 
-/* ── Tab rail ─────────────────────────────────────────────── */
-.tab-rail {
-  display: flex;
-  gap: 2px;
-  padding: 8px 10px;
-  border-bottom: 1px solid #f1f5f9;
-  background: transparent;
-  flex-wrap: wrap;
-}
-
-.tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  background: transparent;
-  border: none;
-  border-radius: 7px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #64748b;
-  cursor: pointer;
-  transition: all 0.15s;
-  white-space: nowrap;
-}
-
-.tab-btn:hover {
-  background: #f1f5f9;
-  color: #1e293b;
-}
-
-.tab-btn.active {
-  background: #6366f1;
-  color: white;
-}
-
-.tab-icon { font-size: 14px; }
-
-/* ── Pane ─────────────────────────────────────────────────── */
-.tab-pane {
-  padding: 24px 28px;
-  min-height: 400px;
-}
+.sv-pane { padding: var(--space-5) var(--space-6); min-height: 400px; min-width: 0; }
 
 @media (max-width: 768px) {
-  .tab-btn { padding: 7px 10px; font-size: 12px; }
-  .tab-pane { padding: 18px; }
+  .sv-shell { grid-template-columns: 1fr; }
+  .sv-rail { display: none; }
+  .sv-picker { display: flex; flex-direction: column; gap: 4px; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-light); background: var(--bg-subtle); }
+  .sv-picker span { font-size: var(--text-xs); font-weight: 600; color: var(--text-label); }
+  .sv-picker select { padding: 9px 10px; border: 1px solid var(--border-input); border-radius: var(--radius-sm); font: inherit; font-size: var(--text-sm); background: #fff; }
+  .sv-pane { padding: var(--space-4); }
 }
 </style>

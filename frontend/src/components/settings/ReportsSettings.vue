@@ -1,6 +1,10 @@
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
 import api from '../../services/api'
+import { usePanelToggles } from '../../composables/usePanelToggles'
+
+// Each panel folds from its heading; open/closed is remembered.
+const panels = usePanelToggles('reports-settings', ['branding', 'colour'])
 
 // ── Per-client settings ────────────────────────────────────
 const clients       = ref([])
@@ -229,8 +233,8 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
       <div class="rs-panels">
 
         <!-- Branding summary -->
-        <div class="panel">
-          <div class="panel-hd">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('branding') }]">
+          <div class="panel-hd" v-bind="panels.headerAttrs('branding')">
             <span class="panel-icon">🏢</span>
             Client Branding
             <span class="badge badge--blue">From client record</span>
@@ -280,8 +284,8 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         </div>
 
         <!-- Report colour -->
-        <div class="panel">
-          <div class="panel-hd">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('colour') }]">
+          <div class="panel-hd" v-bind="panels.headerAttrs('colour')">
             <span class="panel-icon">🎨</span>
             Report Colour
           </div>
@@ -324,8 +328,8 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         </div>
 
         <!-- Orientation -->
-        <div class="panel">
-          <div class="panel-hd">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('orientation') }]">
+          <div class="panel-hd" v-bind="panels.headerAttrs('orientation')">
             <span class="panel-icon">📐</span>
             Report Orientation
           </div>
@@ -354,8 +358,8 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         </div>
 
         <!-- Text colours -->
-        <div class="panel">
-          <div class="panel-hd">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('text-colours') }]">
+          <div class="panel-hd" v-bind="panels.headerAttrs('text-colours')">
             <span class="panel-icon">🖊️</span>
             Report Text Colours
           </div>
@@ -408,8 +412,8 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         </div>
 
         <!-- Photo Position -->
-        <div class="panel">
-          <div class="panel-hd">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('photos') }]">
+          <div class="panel-hd" v-bind="panels.headerAttrs('photos')">
             <span class="panel-icon">📷</span>
             Photo Placement
           </div>
@@ -527,8 +531,8 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         </div>
 
         <!-- Action Summary -->
-        <div class="panel">
-          <div class="panel-hd">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('actions-summary') }]">
+          <div class="panel-hd" v-bind="panels.headerAttrs('actions-summary')">
             <span class="panel-icon">📋</span>
             Check Out Action Summary
           </div>
@@ -570,8 +574,8 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         </div>
 
         <!-- Health & Safety Issues Summary -->
-        <div class="panel">
-          <div class="panel-hd">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('health-safety') }]">
+          <div class="panel-hd" v-bind="panels.headerAttrs('health-safety')">
             <span class="panel-icon">⚠️</span>
             Health &amp; Safety Issues Summary
           </div>
@@ -585,8 +589,8 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         </div>
 
         <!-- Master Sheet: Update CI -->
-        <div class="panel">
-          <div class="panel-hd">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('ci-pricing') }]">
+          <div class="panel-hd" v-bind="panels.headerAttrs('ci-pricing')">
             <span class="panel-icon">📊</span>
             Update CI Pricing
           </div>
@@ -600,8 +604,8 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         </div>
 
         <!-- Disclaimer -->
-        <div class="panel">
-          <div class="panel-hd">
+        <div :class="['panel', { 'is-closed': !panels.isOpen('disclaimer') }]">
+          <div class="panel-hd" v-bind="panels.headerAttrs('disclaimer')">
             <span class="panel-icon">📄</span>
             Report Disclaimer
           </div>
@@ -1380,4 +1384,12 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
   letter-spacing: 0.2px;
 }
 .client-settings-pill:hover { opacity: 0.75; }
+
+/* Collapsible panels — the heading toggles the body */
+.panel-hd { cursor: pointer; user-select: none; }
+.panel-hd::after { content: ''; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid #94a3b8; border-bottom: 2px solid #94a3b8; transform: rotate(45deg); transition: transform .15s; flex-shrink: 0; }
+.panel.is-closed .panel-hd::after { transform: rotate(-45deg); }
+.panel.is-closed > :not(.panel-hd) { display: none !important; }
+.panel.is-closed .panel-hd { margin-bottom: 0; }
+.panel-hd:focus-visible { outline: 2px solid #6366f1; outline-offset: 4px; border-radius: 4px; }
 </style>

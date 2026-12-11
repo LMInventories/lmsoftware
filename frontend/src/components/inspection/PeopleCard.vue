@@ -10,6 +10,7 @@ const props = defineProps({
   showStaff:    { type: Boolean, default: true },  // hidden from clients
   clerks:       { type: Array, default: () => [] }, // [{ id, name }]
   typists:      { type: Array, default: () => [] },
+  effectiveMode:{ type: String, default: null },   // the mode that actually applies
   saveField:    { type: Function, required: true },
 })
 
@@ -21,20 +22,28 @@ const typistOptions = computed(() => [
   { value: null, label: 'Not assigned' },
   ...props.typists.map(t => ({ value: t.id, label: t.name })),
 ])
+const MODE_LABELS = { ai_instant: 'AI Instant', ai_room: 'AI by Room', human: 'Human typist' }
 const MODE_OPTIONS = [
   { value: null, label: 'Inherit from clerk profile' },
-  { value: 'ai_instant', label: 'AI Instant' },
-  { value: 'ai_room', label: 'AI by Room' },
-  { value: 'human', label: 'Human typist' },
+  ...Object.entries(MODE_LABELS).map(([value, label]) => ({ value, label })),
 ]
 
+// Shown when nothing is chosen for this inspection: say it inherits, and what
+// that currently means for the assigned clerk.
+function modeDisplay(v) {
+  if (v) return MODE_LABELS[v] || v
+  const clerkMode = props.inspection.inspector?.typist_mode
+  if (clerkMode) return `Inherit from clerk profile (${MODE_LABELS[clerkMode] || clerkMode})`
+  return 'Inherit from clerk profile'
+}
+
 const modeHint = computed(() => {
-  const i = props.inspection
-  if (i.typist_mode === 'ai_instant' || i.typist_mode === 'ai_room' || i.typist_is_ai) {
+  const m = props.effectiveMode
+  if (m === 'ai_instant' || m === 'ai_room' || props.inspection.typist_is_ai) {
     return 'Report finished on the phone — syncs straight to Complete.'
   }
-  if (i.typist_mode === 'human') return 'Typist types the report: Active → Processing → Review → Complete.'
-  return 'No mode set: Active → Review → Complete.'
+  if (m === 'human') return 'Typist types the report: Active → Processing → Review → Complete.'
+  return 'No mode on the clerk profile either: Active → Review → Complete.'
 })
 
 const clientDefaultEmail = computed(() => props.inspection.client?.email || '')
@@ -69,8 +78,8 @@ const clientDefaultEmail = computed(() => props.inspection.client?.email || '')
             label="Report mode"
             type="select"
             :options="MODE_OPTIONS"
-            :model-value="inspection.typist_mode ?? null"
-            placeholder="Not set"
+            :model-value="inspection.typist_mode_override ?? null"
+            :format="modeDisplay"
             :readonly="!canEdit"
             :save="v => saveField('typist_mode', v)"
           />

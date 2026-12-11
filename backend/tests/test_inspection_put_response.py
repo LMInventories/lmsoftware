@@ -41,3 +41,17 @@ def test_detail_response_has_the_updated_record(setup):
     assert body['tenant_confirmed'] is True and body['tenant_confirmed_at']
     assert body['property']['id'] == setup['property'].id
     assert body['inspector']['id'] == setup['manager'].id
+
+
+def test_report_mode_inherits_until_chosen(setup):
+    url = f"/api/inspections/{setup['insp'].id}?return=detail"
+    setup['manager'].typist_mode = 'ai_room'
+    db.session.commit()
+    body = setup['http'].put(url, json={'key_location': 'x'}, headers=setup['h']).get_json()
+    # Nothing chosen for this inspection: inherits, and the clerk's own mode is exposed.
+    assert body['typist_mode_override'] is None
+    assert body['inspector']['typist_mode'] == 'ai_room'
+    body = setup['http'].put(url, json={'typist_mode': 'human'}, headers=setup['h']).get_json()
+    assert body['typist_mode_override'] == 'human'
+    body = setup['http'].put(url, json={'typist_mode': None}, headers=setup['h']).get_json()
+    assert body['typist_mode_override'] is None

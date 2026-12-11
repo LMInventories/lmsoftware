@@ -137,8 +137,15 @@ const ALL_STEPS = [
   { key: 'review', label: 'Review' },
   { key: 'complete', label: 'Complete' },
 ]
+// The mode that actually applies: this inspection's choice, else the clerk's
+// profile ("inherit"), else the assigned typist's.
+const effectiveMode = computed(() => {
+  const i = inspection.value
+  if (!i) return null
+  return i.typist_mode_override || i.inspector?.typist_mode || i.typist_mode || null
+})
 const statusSteps = computed(() => {
-  const mode = inspection.value?.typist_mode
+  const mode = effectiveMode.value
   if (inspection.value?.typist_is_ai || mode === 'ai_instant' || mode === 'ai_room') {
     return ALL_STEPS.filter(s => s.key !== 'processing' && s.key !== 'review')
   }
@@ -661,6 +668,7 @@ onMounted(() => {
             :show-staff="!authStore.isClient"
             :clerks="assignableClerks"
             :typists="typists"
+            :effective-mode="effectiveMode"
             :save-field="saveField"
           />
         </div>

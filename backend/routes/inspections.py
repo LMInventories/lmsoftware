@@ -169,6 +169,8 @@ def inspection_detail(inspection):
             'name': inspection.inspector.name,
             'email': inspection.inspector.email,
             'phone': inspection.inspector.phone,
+            # The clerk's own profile mode — what "Inherit from clerk profile" resolves to.
+            'typist_mode': inspection.inspector.typist_mode,
         }
 
     if inspection.typist:
@@ -181,6 +183,8 @@ def inspection_detail(inspection):
             'typist_mode': inspection.typist.typist_mode,  # clerk-level default
         }
     result['typist_is_ai'] = inspection.typist.is_ai if inspection.typist else False
+    # The raw per-inspection choice: None means "inherit from clerk profile".
+    result['typist_mode_override'] = inspection.typist_mode
     # Per-inspection typist_mode takes precedence; falls back to clerk-level profile value.
     result['typist_mode'] = (
         inspection.typist_mode

@@ -7,6 +7,38 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+class _InlineThread:
+    """Stand-in for threading.Thread: runs the target straight away.
+
+    Routes hand slow work (Sheets/Calendar sync, PDF + email) to background
+    threads. Under test they share the single in-memory SQLite connection with
+    the test itself, so a still-running thread could commit or roll back in the
+    middle of the next assertion — an intermittent failure. Running the work
+    inline makes every request finish its side effects before returning.
+    """
+
+    def __init__(self, group=None, target=None, name=None, args=(), kwargs=None, *, daemon=None):
+        self._target, self._args, self._kwargs = target, args, kwargs or {}
+        self.daemon = daemon
+        self.name = name
+
+    def start(self):
+        if self._target:
+            self._target(*self._args, **self._kwargs)
+
+    def join(self, timeout=None):
+        pass
+
+    def is_alive(self):
+        return False
+
+
+@pytest.fixture(autouse=True)
+def _inline_background_threads(monkeypatch):
+    import threading
+    monkeypatch.setattr(threading, 'Thread', _InlineThread)
+
+
 @pytest.fixture()
 def app():
     from flask import Flask

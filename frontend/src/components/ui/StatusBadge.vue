@@ -9,6 +9,7 @@ const props = defineProps({
   postponed: { type: Boolean, default: false },
   solid:     { type: Boolean, default: false }, // strong background, white text
   size:      { type: String, default: 'md' },   // sm | md
+  label:     { type: String, default: '' },     // override the text (e.g. "In Progress")
 })
 
 const info = computed(() => statusInfo(props.postponed ? 'postponed' : props.status))
@@ -20,7 +21,7 @@ const style = computed(() => props.solid
 <template>
   <span :class="['ui-status', `ui-status--${size}`]" :style="style">
     <span v-if="!solid" class="ui-status__dot" :style="{ background: info.color }" aria-hidden="true"></span>
-    {{ info.label }}
+    {{ label || info.label }}
   </span>
 </template>
 

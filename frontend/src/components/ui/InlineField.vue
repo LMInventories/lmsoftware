@@ -9,7 +9,7 @@
 // or leaving). Esc cancels. Shows a spinner while saving and a ✓ after.
 // `save` must return a promise; if it rejects, the field stays open with the
 // typed value so nothing is lost (the caller shows the error toast).
-import { ref, computed, nextTick, watch } from 'vue'
+import { ref, computed, nextTick, watch, useId } from 'vue'
 
 const props = defineProps({
   modelValue:  { type: [String, Number, Boolean, null], default: null },
@@ -21,6 +21,7 @@ const props = defineProps({
   format:      { type: Function, default: null },  // display formatter
   readonly:    { type: Boolean, default: false },
   emptyValue:  { default: null },                  // what to save when cleared ('' or null)
+  suggestions: { type: Array, default: () => [] }, // text: quick picks, free text still allowed
   inputAttrs:  { type: Object, default: () => ({}) },
 })
 
@@ -31,6 +32,7 @@ const saved = ref(false)
 const failed = ref(false)
 const input = ref(null)
 let savedTimer = null
+const listId = useId()
 
 const isEmpty = computed(() => props.modelValue === null || props.modelValue === undefined || props.modelValue === '')
 
@@ -57,7 +59,8 @@ function normalise(v) {
 
 async function start() {
   if (props.readonly || saving.value) return
-  draft.value = props.modelValue ?? ''
+  // Selects keep null as-is so a "Not set" option (value null) is preselected.
+  draft.value = props.type === 'select' ? props.modelValue : (props.modelValue ?? '')
   failed.value = false
   editing.value = true
   await nextTick()
@@ -144,10 +147,14 @@ watch(() => props.modelValue, () => { if (!editing.value) failed.value = false }
         class="ui-if__input"
         :type="type"
         :disabled="saving"
+        :list="suggestions.length ? listId : undefined"
         v-bind="inputAttrs"
         @blur="commit"
         @keydown="onKeydown"
       />
+      <datalist v-if="suggestions.length" :id="listId">
+        <option v-for="s in suggestions" :key="s" :value="s" />
+      </datalist>
       <span v-if="saving" class="ui-if__spinner" aria-label="Saving"></span>
     </div>
 

@@ -9,6 +9,7 @@ import api from '../services/api'
 import { useAuthStore } from '../stores/auth'
 import CheckOutActionPicker from '../components/CheckOutActionPicker.vue'
 import PdfExportModal from '../components/PdfExportModal.vue'
+import { ActionMenu } from '../components/ui'
 
 // v-click-outside directive (registered inline for this component)
 const vClickOutside = {
@@ -40,6 +41,14 @@ const canEdit = computed(() => {
   return false
 })
 const canDelete = computed(() => authStore.isAdmin || authStore.isManager)
+
+// Secondary actions live behind ⋯ so the bar holds status + one main button.
+const topbarMenu = computed(() => [
+  { label: currentPhoto.value ? 'Change cover photo' : 'Add cover photo', icon: '🖼', onClick: () => { showPhotoModal.value = true } },
+  { label: 'Export PDF', icon: '🖨', onClick: () => { loadClientSettings(); showPdfModal.value = true } },
+  { divider: true },
+  { label: 'Fix formatting', icon: '⟳', title: 'Normalise line breaks and trim whitespace in all text fields', onClick: () => fixFormatting(), hidden: !canEdit.value },
+])
 // Typist can move to Review only when inspection is in Processing
 const canMoveToReview = computed(() =>
   authStore.isTypist && inspection.value?.status === 'processing'
@@ -2215,26 +2224,13 @@ async function moveToReview() {
           <div class="prog-track"><div class="prog-fill" :style="{ width: `${Math.round(startedCount/allSections.length*100)}%` }"></div></div>
           <span class="prog-lbl">{{ startedCount }}/{{ allSections.length }}</span>
         </div>
-        <button class="photo-btn" @click="showPhotoModal = true">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-          {{ currentPhoto ? 'Edit Photo' : 'Add Photo' }}
-        </button>
         <span v-if="saving" class="chip chip-saving"><svg class="spin-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>Saving</span>
         <span v-else-if="savedTime && !unsaved" class="chip chip-saved"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>Saved {{ savedTime }}</span>
         <span v-else-if="unsaved" class="chip chip-unsaved">● Unsaved</span>
-        <template v-if="canEdit">
-          <button class="pdf-btn" @click="loadClientSettings(); showPdfModal = true">🖨 Export PDF</button>
-          <button class="fmt-btn" @click="fixFormatting" title="Normalise line breaks and trim whitespace in all text fields">⟳ Fix Formatting</button>
-          <button class="save-btn" :disabled="saving" @click="save()">Save</button>
-        </template>
-        <template v-if="canMoveToReview">
-          <button class="pdf-btn" @click="loadClientSettings(); showPdfModal = true">🖨 Export PDF</button>
-          <button class="review-btn" @click="moveToReview">Move to Review</button>
-        </template>
-        <template v-if="!canEdit">
-          <button class="pdf-btn" @click="loadClientSettings(); showPdfModal = true">🖨 Export PDF</button>
-          <span class="chip chip-readonly">👁 Read Only</span>
-        </template>
+        <span v-if="!canEdit && !canMoveToReview" class="chip chip-readonly">Read only</span>
+        <button v-if="canMoveToReview" class="review-btn" @click="moveToReview">Move to Review</button>
+        <button v-else-if="canEdit" class="save-btn" :disabled="saving" @click="save()">Save</button>
+        <div class="topbar-menu"><ActionMenu :items="topbarMenu" aria-label="More report actions" /></div>
       </div>
     </header>
 
@@ -2250,8 +2246,10 @@ async function moveToReview() {
           </span>
           <span class="mobile-nav-toggle-arrow" :class="{ open: mobileNavOpen }">▼</span>
         </button>
-        <!-- Nav body: visible on desktop always, collapsible on mobile -->
+        <!-- Nav body: visible on desktop always; a bottom sheet on mobile -->
+        <div v-if="mobileNavOpen" class="mobile-nav-backdrop" @click="mobileNavOpen = false"></div>
         <div class="mobile-nav-body" :class="{ 'nav-open': mobileNavOpen }">
+          <div class="mobile-nav-sheet-head">Jump to section <button type="button" aria-label="Close" @click="mobileNavOpen = false">✕</button></div>
           <div v-if="template || fixedSections.length">
             <div v-if="fixedSections.length" class="nav-grp">
               <p class="nav-lbl">Report Sections</p>
@@ -4830,6 +4828,7 @@ async function moveToReview() {
 .mobile-nav-toggle { display: none; }
 /* Nav body: always visible on desktop */
 .mobile-nav-body { display: block; }
+.mobile-nav-sheet-head, .mobile-nav-backdrop { display: none; }
 
 @media (max-width: 768px) {
 
@@ -4864,7 +4863,17 @@ async function moveToReview() {
   .mobile-nav-toggle-arrow.open { transform: rotate(180deg); color: #a5b4fc; }
   .mobile-nav-body { display: none; padding: 0 10px 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
   .mobile-nav-body::-webkit-scrollbar { display: none; }
-  .mobile-nav-body.nav-open { display: block; }
+  .mobile-nav-body.nav-open {
+    display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1001;
+    max-height: 70vh; overflow-y: auto; padding: 0 12px calc(16px + env(safe-area-inset-bottom));
+    background: #172033; border-radius: 16px 16px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,.35);
+  }
+  .mobile-nav-backdrop { display: block; position: fixed; inset: 0; z-index: 1000; background: rgba(15,23,42,.5); }
+  .mobile-nav-sheet-head {
+    display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0;
+    padding: 14px 4px 8px; background: #172033; color: #e2e8f0; font-size: 13px; font-weight: 700;
+  }
+  .mobile-nav-sheet-head button { background: none; border: none; color: #94a3b8; font-size: 16px; cursor: pointer; padding: 4px 8px; }
   .nav-grp { margin-bottom: 4px; }
   .nav-lbl { padding: 8px 4px 4px; font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: #2d4a6b; display: block; }
   .nav-btn {
@@ -4963,5 +4972,26 @@ async function moveToReview() {
   .topbar { padding: 0 8px; gap: 6px; }
   .crumb-addr { max-width: 100px; font-size: 11px; }
   .save-btn { font-size: 11px; padding: 5px 10px; }
+}
+
+/* ── Top bar ⋯ menu on the dark bar ── */
+.topbar-menu :deep(.ui-am__trigger) { background: transparent; border-color: #334155; color: #cbd5e1; }
+.topbar-menu :deep(.ui-am__trigger:hover), .topbar-menu :deep(.ui-am__trigger.is-open) { background: #1e293b; color: #fff; }
+
+/* ── Row actions: with a mouse, empty camera / delete / add-sub buttons stay
+   faint until the row is hovered or focused. Buttons with photos, and the
+   Check Out action picker, always show. Touch screens see everything. ── */
+@media (hover: hover) and (pointer: fine) {
+  .item-btn-col .cam-btn:not(.cam-has):not(.action-trigger-btn),
+  .item-btn-col .del-btn, .item-btn-col .del-item-icon-btn,
+  :has(> .item-btn-col) > .del-btn { opacity: 0; transition: opacity .12s; }
+  tr:hover .item-btn-col .cam-btn, tr:hover .item-btn-col .del-btn,
+  :has(> .item-btn-col):hover > .item-btn-col .cam-btn,
+  :has(> .item-btn-col):hover > .item-btn-col .del-btn,
+  :has(> .item-btn-col):hover > .item-btn-col .del-item-icon-btn,
+  :has(> .item-btn-col):hover > .del-btn,
+  .item-btn-col:focus-within .cam-btn, .item-btn-col:focus-within .del-btn,
+  .item-btn-col:focus-within .del-item-icon-btn,
+  .item-btn-col .del-btn:focus-visible, :has(> .item-btn-col) > .del-btn:focus-visible { opacity: 1; }
 }
 </style>

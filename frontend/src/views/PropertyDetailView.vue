@@ -127,10 +127,10 @@ async function saveDetails() {
     client_id: editForm.value.client_id
   }
   try {
-    await api.updateProperty(property.value.id, payload)
+    const res = await api.updateProperty(property.value.id, payload)
+    property.value = res.data
     toast.success('Property updated')
     showEditDetails.value = false
-    fetchProperty()
   } catch (e) { toast.error('Failed to update property') }
 }
 
@@ -147,10 +147,10 @@ function openEditMeters() {
 
 async function saveMeters() {
   try {
-    await api.updateProperty(property.value.id, metersForm.value)
+    const res = await api.updateProperty(property.value.id, metersForm.value)
+    property.value = res.data
     toast.success('Meter locations updated')
     showEditMeters.value = false
-    fetchProperty()
   } catch (e) { toast.error('Failed to update meters') }
 }
 

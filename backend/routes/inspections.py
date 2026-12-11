@@ -258,16 +258,13 @@ def get_inspections():
     return jsonify(data)
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# GET /api/inspections/<id>  — single inspection detail
-# ─────────────────────────────────────────────────────────────────────────────
-@inspections_bp.route('/<int:inspection_id>', methods=['GET'])
-@jwt_required()
-def get_inspection(inspection_id):
-    user = get_current_user()
-    # Eager-load every relationship accessed by inspection_detail() in a single
-    # query (6 JOINs) to avoid the N+1 cascade through template.sections.items.
-    inspection = (
+def _query_inspection_for_detail(inspection_id):
+    """Load an inspection with every relationship inspection_detail() touches.
+
+    Eager-loads in a single query (6 JOINs) to avoid the N+1 cascade through
+    template.sections.items.
+    """
+    return (
         Inspection.query
         .options(
             joinedload(Inspection.property).joinedload(Property.client),
@@ -284,6 +281,16 @@ def get_inspection(inspection_id):
         .filter_by(id=inspection_id)
         .first_or_404()
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# GET /api/inspections/<id>  — single inspection detail
+# ─────────────────────────────────────────────────────────────────────────────
+@inspections_bp.route('/<int:inspection_id>', methods=['GET'])
+@jwt_required()
+def get_inspection(inspection_id):
+    user = get_current_user()
+    inspection = _query_inspection_for_detail(inspection_id)
     # Clerks can only view their own inspections
     if user.role == 'clerk' and inspection.inspector_id != user.id:
         return jsonify({'error': 'Forbidden'}), 403
@@ -1098,10 +1105,15 @@ def update_inspection(inspection_id):
         # The 30-second timeout in _send() prevents it from hanging forever.
         threading.Thread(target=_generate_and_send, daemon=False).start()
 
-    resp = {
-        'message':    'Inspection updated',
-        'updated_at': inspection.updated_at.isoformat() if inspection.updated_at else None,
-    }
+    resp = {}
+    # The web inspection page asks for the full record back (?return=detail) so it
+    # can update in place instead of re-fetching. Other callers (mobile sync) keep
+    # the small response.
+    if request.args.get('return') == 'detail':
+        db.session.expire_all()
+        resp.update(inspection_detail(_query_inspection_for_detail(inspection_id)))
+    resp['message'] = 'Inspection updated'
+    resp['updated_at'] = inspection.updated_at.isoformat() if inspection.updated_at else None
     if _sheets_warning:
         resp['sheets_warning'] = _sheets_warning
     if _sheets_debug:

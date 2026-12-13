@@ -76,6 +76,17 @@ def _build_event(inspection) -> dict:
             parts.append(f'{bath} bath')
         lines.append(' / '.join(parts))
 
+    # The agency the property belongs to (Client.address - not the property
+    # address, which is already in the event title). Multi-line addresses are
+    # collapsed onto one line; omitted entirely when there is none.
+    client = getattr(prop, 'client', None) if prop else None
+    client_address = ', '.join(
+        part.strip() for part in (getattr(client, 'address', None) or '').replace('\r', '').split('\n')
+        if part.strip()
+    )
+    if client_address:
+        lines.append(f'Client Address: {client_address}')
+
     if inspection.inspector and inspection.inspector.name:
         lines.append(f'Clerk: {inspection.inspector.name}')
     if inspection.tenant_name:

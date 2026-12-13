@@ -907,7 +907,8 @@ def update_inspection(inspection_id):
     # call on retry) and previously blocked the HTTP response while holding
     # one of only 4 gunicorn workers for the whole save request.
     _SYNC_FIELDS = {'conduct_date', 'inspector_id', 'inspection_type',
-                    'tenant_name', 'conduct_time_preference', 'reference_number'}
+                    'tenant_name', 'conduct_time_preference', 'reference_number',
+                    'key_location', 'key_return'}
     if any(k in data for k in _SYNC_FIELDS):
         from flask import current_app
         import threading
@@ -933,16 +934,17 @@ def update_inspection(inspection_id):
 
                 try:
                     from services.google_calendar import push_calendar_event, is_calendar_connected
-                    if is_calendar_connected() and insp.conduct_date:
-                        ok, result = push_calendar_event(insp)
-                        if not ok:
-                            print(f'[calendar] non-fatal: {result}')
-                    elif not insp.conduct_date and insp.calendar_event_id:
-                        # Postponed (date removed): drop the now-stale calendar event.
-                        from services.google_calendar import delete_calendar_event
-                        delete_calendar_event(insp.calendar_event_id)
-                        insp.calendar_event_id = None
-                        _db.session.commit()
+                    if is_calendar_connected():
+                        if insp.conduct_date:
+                            ok, result = push_calendar_event(insp)
+                            if not ok:
+                                print(f'[calendar] non-fatal: {result}')
+                        elif insp.calendar_event_id:
+                            # Date was cleared: remove the now-stale event
+                            from services.google_calendar import delete_calendar_event
+                            if delete_calendar_event(insp.calendar_event_id):
+                                insp.calendar_event_id = None
+                                _db.session.commit()
                 except Exception as _cal_exc:
                     print(f'[calendar] non-fatal exception: {_cal_exc}')
 

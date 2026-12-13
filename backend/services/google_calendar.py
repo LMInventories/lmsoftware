@@ -91,8 +91,19 @@ def _build_event(inspection) -> dict:
         lines.append(f'Clerk: {inspection.inspector.name}')
     if inspection.tenant_name:
         lines.append(f'Tenant: {inspection.tenant_name}')
+    # Same arrival / check-in split the clerk schedule emails use: for Check In
+    # and Inventory the booked time is the check-in itself and the clerk arrives
+    # earlier; for everything else (Check Out, etc.) the booked time is arrival.
     if inspection.conduct_time_preference:
-        lines.append(f'Time preference: {inspection.conduct_time_preference}')
+        from routes.email_service import _schedule_window, _fmt_time
+        window = _schedule_window(inspection, bed)
+        if window:
+            arrival, checkin = window
+            lines.append(f'Arrival Time: {arrival}')
+            if checkin:
+                lines.append(f'Check-In Time: {checkin}')
+        else:
+            lines.append(f'Arrival Time: {_fmt_time(inspection.conduct_time_preference)}')
     if inspection.key_location:
         lines.append(f'Key location: {inspection.key_location}')
     if inspection.key_return:

@@ -25,6 +25,62 @@ _THROTTLED_EVENTS = {'details_added'}
 _THROTTLE_WINDOW = timedelta(minutes=5)
 
 
+# Fields a PUT can change -> how the change reads in the Activity log and on the
+# Dashboard. Flags and status have their own wording in describe_changes().
+_FIELD_LABELS = {
+    'typist_id':             'Typist changed',
+    'conduct_time_preference': 'Time changed',
+    'tenant_name':           'Tenant details updated',
+    'tenant_email':          'Tenant details updated',
+    'landlord_email':        'Landlord email updated',
+    'client_email_override': 'Report recipient updated',
+    'deposit_amount':        'Deposit details updated',
+    'deposit_scheme':        'Deposit details updated',
+    'deposit_ref':           'Deposit details updated',
+    'key_location':          'Key details updated',
+    'key_return':            'Key details updated',
+    'internal_notes':        'Notes updated',
+    'reference_number':      'Reference updated',
+    'typist_mode':           'Report mode changed',
+    'template_id':           'Template changed',
+    'source_inspection_id':  'Linked report changed',
+    'scheduled_date':        'Scheduled date changed',
+    'report_data':           'Report edited',
+}
+_FLAG_LABELS = {
+    'invoice_paid':     ('Marked Paid', 'Marked Unpaid'),
+    'confirmed':        ('Booking confirmed', 'Booking unconfirmed'),
+    'tenant_confirmed': ('Confirmed with tenant', 'Tenant confirmation removed'),
+}
+_STATUS_LABELS = {
+    'created': 'Moved to Created', 'assigned': 'Moved to Assigned', 'active': 'Started',
+    'processing': 'Sent to processing', 'review': 'Sent for review', 'complete': 'Completed',
+}
+_TRACKED_FIELDS = (*_FLAG_LABELS, *_FIELD_LABELS, 'status', 'inspector_id', 'conduct_date')
+
+
+def snapshot(inspection):
+    """The tracked values before an edit, for describe_changes()."""
+    return {f: getattr(inspection, f) for f in _TRACKED_FIELDS}
+
+
+def describe_changes(before, inspection):
+    """What actually changed, e.g. 'Marked Paid'. Empty string if nothing did."""
+    after = snapshot(inspection)
+    changed = {f for f in _TRACKED_FIELDS
+               if (before[f] if before[f] != '' else None) != (after[f] if after[f] != '' else None)}
+    parts = [on if after[f] else off for f, (on, off) in _FLAG_LABELS.items() if f in changed]
+    if 'inspector_id' in changed:
+        parts.append('Clerk assigned' if after['inspector_id'] else 'Clerk removed')
+    # Assigning or removing a clerk moves the status by itself - don't say it twice.
+    if 'status' in changed and not ('inspector_id' in changed and after['status'] in ('created', 'assigned')):
+        parts.append(_STATUS_LABELS.get(after['status'], 'Status changed'))
+    if 'conduct_date' in changed:
+        parts.append('Date changed' if after['conduct_date'] else 'Postponed')
+    parts += [label for f, label in _FIELD_LABELS.items() if f in changed]
+    return ', '.join(dict.fromkeys(parts))[:255]
+
+
 def log_activity(inspection_id, event_type, user_id=None, detail=None):
     """
     Record one InspectionActivity row. Never raises — activity logging is a
@@ -37,7 +93,9 @@ def log_activity(inspection_id, event_type, user_id=None, detail=None):
                       .filter_by(inspection_id=inspection_id, event_type=event_type)
                       .order_by(InspectionActivity.created_at.desc())
                       .first())
-            if recent and recent.created_at:
+            # Only repeats of the same change collapse - 'Marked Paid' straight
+            # after a notes edit still gets its own entry.
+            if recent and recent.created_at and recent.detail == detail:
                 recent_at = recent.created_at
                 if recent_at.tzinfo is None:
                     recent_at = recent_at.replace(tzinfo=timezone.utc)

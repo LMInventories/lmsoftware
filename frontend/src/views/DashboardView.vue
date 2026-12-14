@@ -63,13 +63,17 @@ function activityIcon(item) {
 }
 
 function activityVerb(item) {
+  if (item.action) return item.action
   const m = { created: 'Created', assigned: 'Assigned', active: 'Started', processing: 'Processing', review: 'Sent for review', complete: 'Completed' }
   return m[item.status] || (item.status || 'Updated')
 }
 
 function timeAgo(dateStr) {
   if (!dateStr) return ''
-  const diff = Date.now() - new Date(dateStr).getTime()
+  // Stored as UTC but sent without a zone suffix — without the 'Z' the browser
+  // reads it as local time and is an hour out in summer.
+  const utc = /(Z|[+-]\d{2}:?\d{2})$/.test(dateStr) ? dateStr : `${dateStr}Z`
+  const diff = Date.now() - new Date(utc).getTime()
   const m = Math.floor(diff / 60000)
   if (m < 1) return 'just now'
   if (m < 60) return `${m}m ago`

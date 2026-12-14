@@ -2,7 +2,7 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from models import db, Inspection, Property, Client, User, Template, Section, Item, InspectionActivity
 from permissions import get_current_user, require_admin_or_manager, filter_inspections_for_user, is_admin_or_manager, is_client
-from services.activity_log import log_activity
+from services.activity_log import log_activity, snapshot, describe_changes
 from sqlalchemy.orm import joinedload, selectinload, defer
 from datetime import datetime
 import json
@@ -692,6 +692,8 @@ def update_inspection(inspection_id):
     # for genuine offline-data syncs, not every status change.
     is_mobile_sync = bool(client_updated_at_str)
 
+    _before = snapshot(inspection)
+
     if 'status' in data:
         old_status = inspection.status
         inspection.status = data['status']
@@ -881,8 +883,8 @@ def update_inspection(inspection_id):
     # ── Commit all field changes first ───────────────────────────────────────
     # Status is saved before PDF generation so a slow/failing PDF never blocks
     # or rolls back the status update.
+    _changes = describe_changes(_before, inspection)
     db.session.commit()
-    _bust_dashboard()
 
     # ── Activity log — one event per PUT, priority order below ──────────────
     # A single request only ever gets one headline event: a full mobile sync
@@ -890,16 +892,17 @@ def update_inspection(inspection_id):
     # move to active/complete is logged as such; any other web-originated edit
     # (assigning a clerk, scheduling fields, notes, etc.) is 'details_added'
     # (throttled — see services/activity_log.py — so rapid edits collapse into
-    # one timeline entry rather than one per autosave).
-    _non_status_keys = set(data.keys()) - {'status', 'client_updated_at'}
+    # one timeline entry rather than one per autosave). The detail says what
+    # changed; a save that changed nothing is not logged.
     if is_mobile_sync:
         log_activity(inspection.id, 'synced', user_id=user.id)
-    elif going_complete:
-        log_activity(inspection.id, 'completed', user_id=user.id)
-    elif going_active:
-        log_activity(inspection.id, 'started', user_id=user.id)
-    elif _non_status_keys:
-        log_activity(inspection.id, 'details_added', user_id=user.id)
+    elif going_complete or going_active:
+        _headline = 'Completed' if going_complete else 'Started'
+        log_activity(inspection.id, 'completed' if going_complete else 'started', user_id=user.id,
+                     detail=_changes if _changes != _headline else None)
+    elif _changes:
+        log_activity(inspection.id, 'details_added', user_id=user.id, detail=_changes)
+    _bust_dashboard()
 
     # ── Sync Google Sheets + Calendar when scheduling fields change ─────────
     # Runs in a background thread, same pattern as the PDF-generation thread

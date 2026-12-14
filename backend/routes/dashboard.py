@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import db, Inspection, Client, Property, User
+from models import db, Inspection, Client, Property, User, InspectionActivity
 from datetime import datetime, date
 from sqlalchemy import or_, func
 from sqlalchemy.orm import joinedload, selectinload, defer
@@ -43,6 +43,21 @@ def invalidate_dashboard_cache(user_id: int | str | None = None):
         _CACHE.pop(f'dash:{user_id}', None)
     else:
         _CACHE.clear()
+
+
+_EVENT_LABELS = {
+    'created': 'Created', 'details_added': 'Details updated', 'fetched': 'Fetched to app',
+    'started': 'Started', 'synced': 'Synced', 'completed': 'Completed',
+    'email_sent': 'Report emailed', 'email_failed': 'Report email failed',
+}
+
+
+def _action_label(event):
+    # An edit's detail says what changed ('Marked Paid'); other events' details
+    # are long (recipients, errors), so the headline is enough there.
+    if event.event_type == 'details_added' and event.detail:
+        return event.detail
+    return _EVENT_LABELS.get(event.event_type, 'Updated')
 
 
 @dashboard_bp.route('/stats', methods=['GET'])
@@ -126,29 +141,43 @@ def get_dashboard_stats():
         selectinload(Inspection.typist),
     ]
 
-    # ── Activity: last 20 inspections, role-filtered ─────────────────────────
-    activity_q = (
-        _base_inspection_query()
-        .options(*_eager)
-        .order_by(
-            Inspection.updated_at.desc() if hasattr(Inspection, 'updated_at')
-            else Inspection.created_at.desc()
-        )
-        .limit(20)
-        .all()
-    )
+    # ── Activity: last 20 inspections acted on, role-filtered ────────────────
+    # What was done is shown to admins/managers only, matching the per-inspection
+    # Activity log. Everyone else sees the status, ordered by last update.
+    show_actions = role in ('admin', 'manager')
+    activity_q = _base_inspection_query().options(*_eager)
+    if show_actions:
+        # Order by the last logged action, not updated_at: background jobs
+        # (Drive upload, calendar sync) touch updated_at without anyone acting.
+        last = (db.session.query(InspectionActivity.inspection_id.label('inspection_id'),
+                                 func.max(InspectionActivity.created_at).label('at'))
+                .group_by(InspectionActivity.inspection_id)
+                .subquery())
+        activity_q = (activity_q.outerjoin(last, last.c.inspection_id == Inspection.id)
+                      .order_by(func.coalesce(last.c.at, Inspection.updated_at).desc()))
+    else:
+        activity_q = activity_q.order_by(Inspection.updated_at.desc())
+    activity_q = activity_q.limit(20).all()
+
+    latest = {}  # inspection_id -> its newest event
+    if show_actions and activity_q:
+        events = (InspectionActivity.query
+                  .filter(InspectionActivity.inspection_id.in_([i.id for i in activity_q]))
+                  .order_by(InspectionActivity.created_at.desc(), InspectionActivity.id.desc()))
+        for e in events:
+            latest.setdefault(e.inspection_id, e)
 
     activity_list = []
     for i in activity_q:
+        event = latest.get(i.id)
+        at = event.created_at if event else (i.updated_at or i.created_at)
         activity_list.append({
             'id':             i.id,
             'label':          i.property.address if i.property else 'Unknown',
             'sub':            (i.property.client.name if i.property and i.property.client else None),
             'status':         i.status,
-            'time': (
-                i.updated_at.isoformat() if hasattr(i, 'updated_at') and i.updated_at
-                else (i.created_at.isoformat() if i.created_at else None)
-            ),
+            'action':         _action_label(event) if event else None,
+            'time':           at.isoformat() if at else None,
             'inspection_type': i.inspection_type,
         })
 

@@ -50,8 +50,11 @@ _DEFAULT_SETTINGS = {
     'sort_code':      '',
     'invoice_email':  'info@lminventories.co.uk',
     'invoice_website': 'http://www.lminventories.co.uk',
-    'due_days_first': 1,        # the invoice shows a due date and a later "final" date
-    'due_days_final': 8,
+    'company_name':   '',       # shown on invoices and used to sign emails; blank = "L&M Inventories"
+    'due_days_first': 1,        # invoice date = job date + this many days
+    'due_days_final': 8,        # due date = job date + this many days
+    'default_bcc':    'info@lminventories.co.uk',   # copied on invoice emails unless the client has its own
+    'invoice_run_time': '18:30',                    # when the daily invoice run happens (restart to change)
     'job_labels':     _STARTING_JOB_LABELS,
     'email_dry_run':  False,    # replaces the sheet's TEST MODE cell
 }

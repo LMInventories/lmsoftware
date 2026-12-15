@@ -111,7 +111,8 @@ def _find_or_create_folder(name: str, parent_id: Optional[str],
 
 
 def _multipart_upload(filename: str, pdf_bytes: bytes,
-                      folder_id: str, access_token: str) -> dict:
+                      folder_id: str, access_token: str,
+                      mime: str = 'application/pdf') -> dict:
     """
     Upload a PDF to Drive using multipart upload (metadata + file in one request).
     Returns the created file resource.
@@ -128,7 +129,7 @@ def _multipart_upload(filename: str, pdf_bytes: bytes,
         + b'Content-Type: application/json; charset=UTF-8\r\n\r\n'
         + meta_json + b'\r\n'
         + boundary + b'\r\n'
-        + b'Content-Type: application/pdf\r\n\r\n'
+        + f'Content-Type: {mime}\r\n\r\n'.encode()
         + pdf_bytes + b'\r\n'
         + boundary + b'--'
     )
@@ -217,6 +218,34 @@ def upload_source_pdf(inspection, pdf_bytes: bytes) -> tuple[bool, dict | str]:
     routes/pdf_import.py) to Google Drive, alongside the generated report.
     """
     return _upload_pdf_for_inspection(inspection, pdf_bytes, suffix='_original')
+
+
+def upload_file(filename: str, data: bytes, mime: str, folders: list) -> tuple[bool, dict | str]:
+    """Upload any file under a folder path, e.g. ['InspectPro Invoices', 'Yellands', 'Invoices'].
+
+    Folders are found or created. The Drive connection can only see files and folders InspectPro
+    itself created, so the path always starts inside InspectPro's own area, never an existing folder.
+    Returns (True, {'file_id', 'url'}) or (False, message)."""
+    from routes.google import get_valid_access_token
+
+    access_token = get_valid_access_token()
+    if not access_token:
+        return False, 'Google not connected or token refresh failed'
+    try:
+        parent = None
+        for name in folders:
+            parent = _find_or_create_folder(name, parent, access_token)
+        result = _multipart_upload(filename, data, parent, access_token, mime=mime)
+        file_id = result.get('id', '')
+        return True, {'file_id': file_id, 'url': f'https://drive.google.com/file/d/{file_id}/view' if file_id else ''}
+    except urllib.error.HTTPError as e:
+        try:
+            detail = e.read().decode('utf-8')[:300]
+        except Exception:
+            detail = ''
+        return False, f'Drive API HTTP {e.code}: {detail}'
+    except Exception as e:
+        return False, str(e)
 
 
 # ── Public delete function ────────────────────────────────────────────────────

@@ -312,6 +312,11 @@ def _setup_database():
         _alter_column("inspections.tenant_name",
                       "ALTER TABLE inspections ADD COLUMN tenant_name VARCHAR(255)")
 
+    # client_billing_profiles.invoice_start_date — go-live date for app-sent invoices
+    if not column_exists('client_billing_profiles', 'invoice_start_date'):
+        _alter_column("client_billing_profiles.invoice_start_date",
+                      "ALTER TABLE client_billing_profiles ADD COLUMN invoice_start_date DATE")
+
     # inspections.landlord_email — landlord email for report distribution
     if not column_exists('inspections', 'landlord_email'):
         _alter_column("inspections.landlord_email",

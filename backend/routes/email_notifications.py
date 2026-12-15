@@ -560,6 +560,28 @@ def schedule_clerk_summaries(app):
 
         scheduler.add_job(email_failure_alert_job, CronTrigger(hour=17, minute=0, timezone='Europe/London'))
 
+        # Daily invoice run: generates and sends invoices for clients switched on in Settings > Billing.
+        # Does nothing for a client until invoicing is on and a start date is set.
+        def invoice_job():
+            with app.app_context():
+                try:
+                    from services import billing, invoicing
+                    billing.seed_defaults()
+                    result = invoicing.run_daily()
+                    print(f'[invoices] generated {len(result["generated"])}, sent {len(result["sent"])}, '
+                          f'failed {len(result["failed"])} {result["failed"] or ""}')
+                except Exception as e:
+                    print(f'[invoices] daily run error: {e}')
+
+        try:
+            from services import billing as _billing
+            with app.app_context():
+                _run = str(_billing.get_settings().get('invoice_run_time') or '18:30').split(':')
+            inv_hour, inv_minute = int(_run[0]), int(_run[1]) if len(_run) > 1 else 0
+        except Exception:
+            inv_hour, inv_minute = 18, 30
+        scheduler.add_job(invoice_job, CronTrigger(hour=inv_hour, minute=inv_minute, timezone='Europe/London'))
+
         # ── Keep-alive ping ───────────────────────────────────────────────────
         # Railway (and similar PaaS platforms) will sleep the container after
         # ~15 minutes of inactivity on lower-tier plans. The first request after

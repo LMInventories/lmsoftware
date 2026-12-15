@@ -278,6 +278,7 @@ const api = {
   saveBillingSettings(data)            { return http.put('/api/billing/settings', data) },
   getBillingProfiles()                 { return http.get('/api/billing/profiles') },
   saveBillingProfile(clientId, data)   { return http.put(`/api/billing/profiles/${clientId}`, data) },
+  sendTestEmail(clientId, body)        { return http.post(`/api/billing/profiles/${clientId}/test-email`, body) },
   getEmailDefaults()                   { return http.get('/api/billing/email-defaults') },
   getRateCard()                        { return http.get('/api/billing/rate-card') },
   saveRateCard(lines)                  { return http.put('/api/billing/rate-card', { lines }) },

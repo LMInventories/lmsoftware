@@ -11,6 +11,9 @@ const clients = ref([])             // [{ client_id, client_name, sheet_name, pr
 const card = ref([])                // [{ job, size, fee }]
 const cardDirty = ref(false)
 const defaults = ref(null)          // standard wording + placeholders
+const testTo = ref('')              // where test emails go
+const testing = ref('')             // client_id being tested
+const testResults = ref({})         // client_id -> [{ kind, ok, error, subject, files }]
 
 const BLANK = {
   invoice_enabled: false, invoice_start_date: '', invoice_format: 'pdf', uplift_pct: 0, invoice_recipients: '',
@@ -61,6 +64,15 @@ async function saveClient(c) {
     c.draft = { ...BLANK, ...res.data }
     flash(`${c.client_name} saved`)
   } catch (e) { fail(e) }
+}
+
+async function sendTest(c) {
+  testing.value = c.client_id
+  testResults.value = { ...testResults.value, [c.client_id]: [] }
+  try {
+    const res = await api.sendTestEmail(c.client_id, { to: testTo.value || settings.value.invoice_email })
+    testResults.value = { ...testResults.value, [c.client_id]: res.data.results }
+  } catch (e) { fail(e) } finally { testing.value = '' }
 }
 
 const jobs = computed(() => [...new Set(card.value.map(l => l.job))])
@@ -178,6 +190,20 @@ async function saveCard() {
             </div>
             <label class="inline">Send from (optional)<input v-model="c.draft.from_override" placeholder="L&M Inventories &lt;info@…&gt;" /></label>
             <div><button class="btn" @click="saveClient(c)">Save {{ c.client_name }}</button></div>
+
+            <h3>Send a test</h3>
+            <p class="hint">Sends this client's invoice and pre-inspection email, on a made-up job, to the address below only. Nothing goes to the client and no invoice is created. It uses the saved settings, so save first. Test emails are sent for real even while dry-run is on.</p>
+            <div class="test-row">
+              <input v-model="testTo" :placeholder="settings.invoice_email || 'you@example.com'" />
+              <button class="btn" :disabled="testing === c.client_id" @click="sendTest(c)">{{ testing === c.client_id ? 'Sending…' : 'Send test emails' }}</button>
+            </div>
+            <ul v-if="testResults[c.client_id]?.length" class="test-results">
+              <li v-for="r in testResults[c.client_id]" :key="r.kind" :class="r.ok ? 'ok' : 'bad'">
+                <b>{{ r.kind === 'invoice' ? 'Invoice' : 'Pre-inspection' }}:</b>
+                {{ r.ok ? 'sent' : 'failed – ' + r.error }}
+                <span v-if="r.ok && r.files.length"> with {{ r.files.join(', ') }}</span>
+              </li>
+            </ul>
           </div>
         </div>
       </section>
@@ -225,6 +251,11 @@ label.inline { max-width: 360px; margin: 6px 0 var(--space-3); }
 .tags { display: flex; gap: 6px; } .tag { font-size: var(--text-xs); font-weight: 500; padding: 2px 8px; border-radius: 99px; background: var(--bg-page); color: var(--text-muted); }
 .tag.on { background: var(--success-soft); color: var(--success); }
 .cl-body { padding: 0 14px 14px; border-top: 1px solid var(--border-light); }
+.test-row { display: flex; gap: 8px; max-width: 520px; }
+.test-row input { flex: 1; }
+.test-results { list-style: none; padding: 0; margin: 8px 0 0; font-size: 13px; }
+.test-results .ok { color: #166534; }
+.test-results .bad { color: #b91c1c; }
 .link { background: none; border: none; color: var(--primary); font: inherit; cursor: pointer; padding: 0 0 0 6px; text-decoration: underline; }
 .tablewrap { overflow-x: auto; margin-bottom: var(--space-2); }
 .rates { border-collapse: collapse; font-size: var(--text-sm); }

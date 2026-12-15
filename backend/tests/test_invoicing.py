@@ -274,3 +274,27 @@ def test_no_credit_note_when_there_is_no_uplift(setup):
     profile(setup, uplift_pct=0, credit_note_enabled=True, invoice_format='pdf')
     inv, _, _ = invoicing.generate_invoice(job(setup))
     assert len(invoicing.files_for(inv)) == 1
+
+
+def test_test_email_goes_only_to_the_given_address_and_creates_no_invoice(setup):
+    profile(setup, uplift_pct=10, credit_note_enabled=True, invoice_format='both',
+            invoice_recipients='client@example.com', pre_inspection_recipients='client@example.com',
+            bcc='bcc@example.com')
+    billing.save_settings({'email_dry_run': True})                       # a test ignores dry-run
+    out = setup['http'].post(f"/api/billing/profiles/{setup['client'].id}/test-email",
+                             json={'to': 'info@example.com'}, headers=setup['h'](setup['manager']))
+    assert out.status_code == 200
+    kinds = {r['kind']: r for r in out.get_json()['results']}
+    assert kinds['invoice']['ok'] and kinds['pre_inspection']['ok']
+    assert len(kinds['invoice']['files']) == 3 and kinds['invoice']['subject'].startswith('[TEST]')
+    assert Invoice.query.count() == 0
+    assert len(setup['sent']) == 2
+    for mail in setup['sent']:
+        assert mail['to'] == ['info@example.com'] and not mail['bcc'] and mail['subject'].startswith('[TEST]')
+    assert {e.kind for e in EmailLog.query.all()} == {'test_invoice', 'test_pre_inspection'}
+
+
+def test_test_email_validates_address_and_permissions(setup):
+    url = f"/api/billing/profiles/{setup['client'].id}/test-email"
+    assert setup['http'].post(url, json={'to': 'nope'}, headers=setup['h'](setup['manager'])).status_code == 400
+    assert setup['http'].post(url, json={'to': 'a@b.co'}, headers=setup['h'](setup['clerk'])).status_code == 403

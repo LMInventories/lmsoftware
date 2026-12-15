@@ -714,3 +714,32 @@ def email_defaults():
         'pre_inspection': {'subject': pre_inspection.DEFAULT_SUBJECT, 'body': pre_inspection.DEFAULT_BODY,
                            'placeholders': ['address', 'date', 'reference', 'company', 'client']},
     })
+
+
+@billing_bp.route('/profiles/<int:client_id>/test-email', methods=['POST'])
+@jwt_required()
+@require_admin_or_manager
+def send_test_email(client_id):
+    """Send a client's real invoice and/or pre-inspection email, on a made-up job, to the given address only.
+
+    Body: {"to": "you@example.com", "kinds": ["invoice", "pre_inspection"]} (kinds optional, both by default).
+    Creates no invoice, never emails the client, ignores dry-run, and is logged as a test."""
+    from services import email_test
+    client = db.session.get(Client, client_id)
+    if client is None:
+        return jsonify({'error': 'Client not found'}), 404
+    data = request.get_json(silent=True) or {}
+    to = data.get('to') or billing.get_settings().get('invoice_email') or ''
+    addresses = mailer.split_addresses(to)
+    if not addresses:
+        return jsonify({'error': 'Enter an address to send the test to.'}), 400
+    if len(addresses) > 3:
+        return jsonify({'error': 'A test can go to at most 3 addresses.'}), 400
+    bad = mailer.invalid_addresses(to)
+    if bad:
+        return jsonify({'error': f'Not a valid email address: {", ".join(bad)}'}), 400
+    kinds = [k for k in (data.get('kinds') or email_test.KINDS) if k in email_test.KINDS]
+    if not kinds:
+        return jsonify({'error': 'Choose invoice, pre_inspection or both.'}), 400
+    billing.seed_defaults()
+    return jsonify({'to': addresses, 'results': email_test.send_tests(client, addresses, kinds)})

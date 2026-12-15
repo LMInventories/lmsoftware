@@ -62,6 +62,14 @@ def _paid(value) -> bool:
     return value is True or str(value or '').strip().upper() in ('TRUE', 'YES', 'Y', '1', 'PAID')
 
 
+def _emailed(value) -> bool:
+    """The sheet's "Invoice Email Sent" column: the script writes that text when the email goes out, blank otherwise.
+
+    (Column Z, "Invoice Generated?", only means the invoice file exists, so it is not read.)"""
+    text = str(value if value is not None else '').strip().lower()
+    return bool(text) and text not in ('false', 'no', 'n', '0')
+
+
 def _size(value) -> str:
     text = str(value if value is not None else '').strip()
     if text.endswith('.0'):
@@ -100,7 +108,7 @@ def read_sheet() -> tuple[Optional[list], Optional[str]]:
                              'date': when, 'reference': str(cell(3)).strip(), 'address': str(cell(4)).strip(),
                              'job_text': str(cell(5)).strip(), 'job': normalise_job(cell(5)), 'size': _size(cell(6)),
                              'fee': _money(cell(7)), 'typing': _money(cell(8)), 'paid': _paid(cell(9)), 'app_id': app_id,
-                             'invoiced': _paid(cell(25)) or _paid(cell(23))})
+                             'invoiced': _emailed(cell(23))})
         return rows, None
     except urllib.error.HTTPError as exc:
         return None, f'Sheets GET {exc.code}: {exc.read().decode("utf-8", errors="replace")[:300]}'
@@ -176,7 +184,7 @@ def plan(rows: list) -> dict:
 
     existing = {k for (k,) in HistoricalJob.query.with_entities(HistoricalJob.source_key).all()}
     current_keys = set()
-    out = {'app': [], 'new': [], 'stale': set(), 'existing': 0, 'unmatched_clients': {}, 'unmatched_clerks': {}, 'jobs_seen': {}}
+    out = {'app': [], 'new': [], 'stale': set(), 'existing': 0, 'existing_sent': {}, 'unmatched_clients': {}, 'unmatched_clerks': {}, 'jobs_seen': {}}
     seen_keys = {}
     rows = sorted(rows, key=lambda r: r['app_id'] is None)      # rows that name their job claim it first
     for r in rows:
@@ -193,6 +201,7 @@ def plan(rows: list) -> dict:
         key = base if seen_keys[base] == 1 else f'{base}|{seen_keys[base]}'
         if key in existing:
             out['existing'] += 1
+            out['existing_sent'][key] = r['invoiced']
             continue
         client = clients.get(r['client'].lower())
         if client is None and r['client']:
@@ -232,13 +241,16 @@ def run(dry: bool = True) -> dict:
               'jobs_seen': p['jobs_seen'], 'reconciled': {'fee': 0, 'typing_fee': 0, 'paid': 0, 'invoice_sent': 0}}
 
     # For jobs InspectPro already has: bring the sheet's money fields across, never overwriting what the app holds.
+    from models import Invoice
+    app_sent_ids = {i for (i,) in Invoice.query.filter_by(status='sent').with_entities(Invoice.inspection_id).all()}
     bills = {b.inspection_id: b for b in InspectionBilling.query.all()}
     default = billing.default_card()
     for r, insp in p['app']:
         bill = bills.get(insp.id)
         wants_typing = r['typing'] is not None and (bill is None or bill.typing_fee is None)
         wants_paid = r['paid'] and not insp.invoice_paid
-        wants_sent = r['invoiced'] and not (bill and bill.invoice_sent)
+        app_sent = insp.id in app_sent_ids                       # InspectPro itself emailed it: never unmark that
+        wants_sent = (not app_sent) and bool(r['invoiced']) != bool(bill and bill.invoice_sent)
         wants_fee = False
         if r['fee'] is not None and (bill is None or bill.fee_source != 'manual'):
             card_fee, _src = billing.fee_for_inspection(insp, bills=bills, default=default)
@@ -255,7 +267,7 @@ def run(dry: bool = True) -> dict:
             bill = bills[insp.id] = InspectionBilling(inspection_id=insp.id)
             db.session.add(bill)
         if wants_sent:
-            bill.invoice_sent = True
+            bill.invoice_sent = bool(r['invoiced'])
         if wants_typing:
             bill.typing_fee = r['typing']
         if wants_fee:
@@ -264,7 +276,12 @@ def run(dry: bool = True) -> dict:
             insp.invoice_paid = True
             bill.paid_at = datetime.now(timezone.utc)
 
+    history_fixed = [h for h in HistoricalJob.query.filter(HistoricalJob.source_key.in_(list(p['existing_sent']))).all()
+                     if bool(h.invoice_sent) != bool(p['existing_sent'][h.source_key])] if p['existing_sent'] else []
+    result['history_invoice_sent_corrected'] = len(history_fixed)
     if not dry:
+        for h in history_fixed:
+            h.invoice_sent = bool(p['existing_sent'][h.source_key])
         for h in stale:
             db.session.delete(h)
         for key, r, client, clerk in p['new']:

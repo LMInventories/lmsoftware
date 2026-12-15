@@ -1,0 +1,270 @@
+"""
+routes/billing.py
+─────────────────
+Admin/manager endpoints for everything the Apps Script used to hard-code:
+
+  GET/PUT /api/billing/settings                payee/bank details, due days, job labels, dry-run
+  GET     /api/billing/profiles                every client with its billing profile
+  GET/PUT /api/billing/profiles/<client_id>    one client's invoice + pre-inspection settings
+  GET/PUT /api/billing/rate-card               the default customer rate card
+  POST    /api/billing/import-script-defaults  one-off: fill profiles from the script's old constants
+"""
+from __future__ import annotations
+
+import json
+from decimal import Decimal, InvalidOperation
+
+from flask import Blueprint, request, jsonify
+from flask_jwt_extended import jwt_required
+
+from models import db, Client, ClientBillingProfile, RateCard, RateCardLine
+from permissions import require_admin_or_manager
+from services import billing, mailer
+
+billing_bp = Blueprint('billing', __name__)
+
+_FORMATS = ('pdf', 'xlsx', 'both')
+_SEND_RULES = ('same_day', 'manual')
+
+def _sheet_name(client) -> str:
+    """The name the sheet and script use for this client (same mapping the Sheets sync writes)."""
+    from services.google_sheets import _CLIENT_NAME_MAP
+    full = (client.company or client.name or '').strip()
+    return _CLIENT_NAME_MAP.get(full.lower(), full)
+
+
+# ── Settings ─────────────────────────────────────────────────────────────────
+
+@billing_bp.route('/settings', methods=['GET'])
+@jwt_required()
+@require_admin_or_manager
+def get_settings():
+    return jsonify(billing.get_settings())
+
+
+@billing_bp.route('/settings', methods=['PUT'])
+@jwt_required()
+@require_admin_or_manager
+def put_settings():
+    data = request.get_json() or {}
+    for key in ('due_days_first', 'due_days_final'):
+        if key in data:
+            try:
+                value = int(data[key])
+            except (TypeError, ValueError):
+                return jsonify({'error': f'{key} must be a whole number of days'}), 400
+            if not 0 <= value <= 365:
+                return jsonify({'error': f'{key} must be between 0 and 365'}), 400
+            data[key] = value
+    if 'job_labels' in data and not (isinstance(data['job_labels'], dict)
+                                     and all(isinstance(v, str) for v in data['job_labels'].values())):
+        return jsonify({'error': 'job_labels must map each job to its invoice wording'}), 400
+    if 'invoice_email' in data and data['invoice_email'] and mailer.invalid_addresses(data['invoice_email']):
+        return jsonify({'error': 'invoice_email is not a valid address'}), 400
+    return jsonify(billing.save_settings(data))
+
+
+# ── Client profiles ──────────────────────────────────────────────────────────
+
+@billing_bp.route('/profiles', methods=['GET'])
+@jwt_required()
+@require_admin_or_manager
+def list_profiles():
+    rows = []
+    for client in Client.query.order_by(Client.company, Client.name).all():
+        profile = client.billing_profile
+        rows.append({
+            'client_id':   client.id,
+            'client_name': client.company or client.name,
+            'sheet_name':  _sheet_name(client),
+            'profile':     profile.to_dict() if profile else None,
+        })
+    return jsonify(rows)
+
+
+@billing_bp.route('/profiles/<int:client_id>', methods=['GET'])
+@jwt_required()
+@require_admin_or_manager
+def get_profile(client_id):
+    Client.query.get_or_404(client_id)
+    return jsonify(billing.get_profile(client_id).to_dict())
+
+
+def _clean_profile(data: dict):
+    """(changes, error) for a profile update: only known fields, each checked."""
+    out = {}
+    for key in ('invoice_enabled', 'credit_note_enabled', 'save_to_drive', 'pre_inspection_enabled'):
+        if key in data:
+            out[key] = bool(data[key])
+
+    if 'invoice_format' in data:
+        if data['invoice_format'] not in _FORMATS:
+            return None, f'invoice_format must be one of {", ".join(_FORMATS)}'
+        out['invoice_format'] = data['invoice_format']
+    if 'invoice_send_rule' in data:
+        if data['invoice_send_rule'] not in _SEND_RULES:
+            return None, f'invoice_send_rule must be one of {", ".join(_SEND_RULES)}'
+        out['invoice_send_rule'] = data['invoice_send_rule']
+
+    if 'uplift_pct' in data:
+        try:
+            pct = Decimal(str(data['uplift_pct'] if data['uplift_pct'] != '' else 0))
+        except InvalidOperation:
+            return None, 'uplift_pct must be a number'
+        if not Decimal(0) <= pct <= Decimal(100):
+            return None, 'uplift_pct must be between 0 and 100'
+        out['uplift_pct'] = pct
+
+    if 'pre_inspection_days' in data:
+        try:
+            days = int(data['pre_inspection_days'])
+        except (TypeError, ValueError):
+            return None, 'pre_inspection_days must be a whole number'
+        if not 0 <= days <= 30:
+            return None, 'pre_inspection_days must be between 0 and 30'
+        out['pre_inspection_days'] = days
+
+    for key in ('invoice_recipients', 'pre_inspection_recipients', 'bcc'):
+        if key in data:
+            bad = mailer.invalid_addresses(data[key])
+            if bad:
+                return None, f'{key}: not a valid address: {", ".join(bad)}'
+            out[key] = ', '.join(mailer.split_addresses(data[key])) or None
+    if 'from_override' in data:
+        value = (data['from_override'] or '').strip()
+        out['from_override'] = value or None
+
+    for key in ('invoice_subject', 'invoice_body', 'pre_inspection_subject',
+                'pre_inspection_body', 'drive_folder_name'):
+        if key in data:
+            out[key] = (data[key] or '').strip() or None
+
+    if 'bill_to' in data:
+        bill_to = data['bill_to']
+        out['bill_to'] = json.dumps(bill_to) if isinstance(bill_to, dict) and bill_to else None
+
+    if 'rate_card_id' in data:
+        card_id = data['rate_card_id']
+        if card_id in (None, ''):
+            out['rate_card_id'] = None
+        elif db.session.get(RateCard, card_id) is None:
+            return None, 'rate_card_id does not exist'
+        else:
+            out['rate_card_id'] = card_id
+    return out, None
+
+
+@billing_bp.route('/profiles/<int:client_id>', methods=['PUT'])
+@jwt_required()
+@require_admin_or_manager
+def put_profile(client_id):
+    Client.query.get_or_404(client_id)
+    changes, error = _clean_profile(request.get_json() or {})
+    if error:
+        return jsonify({'error': error}), 400
+    profile = billing.get_profile(client_id)
+    for key, value in changes.items():
+        setattr(profile, key, value)
+    if profile.invoice_enabled and not mailer.split_addresses(profile.invoice_recipients):
+        db.session.rollback()
+        return jsonify({'error': 'Add at least one invoice recipient before turning invoicing on'}), 400
+    if profile.pre_inspection_enabled and not mailer.split_addresses(profile.pre_inspection_recipients):
+        db.session.rollback()
+        return jsonify({'error': 'Add at least one pre-inspection recipient before turning those emails on'}), 400
+    db.session.commit()
+    return jsonify(profile.to_dict())
+
+
+# ── Rate card ────────────────────────────────────────────────────────────────
+
+def _card_dict(card) -> dict:
+    return {'id': card.id, 'name': card.name,
+            'lines': [{'job': l.job, 'size': l.size, 'fee': float(l.fee)}
+                      for l in sorted(card.lines, key=lambda l: (l.job, l.size))]}
+
+
+@billing_bp.route('/rate-card', methods=['GET'])
+@jwt_required()
+@require_admin_or_manager
+def get_rate_card():
+    billing.seed_defaults()
+    return jsonify(_card_dict(billing.default_card()))
+
+
+@billing_bp.route('/rate-card', methods=['PUT'])
+@jwt_required()
+@require_admin_or_manager
+def put_rate_card():
+    """Replace the card's lines with the posted ones: {lines: [{job, size, fee}]}."""
+    lines = (request.get_json() or {}).get('lines')
+    if not isinstance(lines, list):
+        return jsonify({'error': 'lines must be a list'}), 400
+
+    wanted = {}
+    for line in lines:
+        try:
+            job, size, fee = str(line['job']).strip(), str(line['size']).strip(), Decimal(str(line['fee']))
+        except (KeyError, InvalidOperation):
+            return jsonify({'error': 'each line needs a job, a size and a numeric fee'}), 400
+        if not job or not size or fee < 0:
+            return jsonify({'error': 'each line needs a job, a size and a fee of 0 or more'}), 400
+        wanted[(job, size)] = fee
+
+    billing.seed_defaults()
+    card = billing.default_card()
+    existing = {(l.job, l.size): l for l in card.lines}
+    for key, line in existing.items():
+        if key not in wanted:
+            db.session.delete(line)
+    for (job, size), fee in wanted.items():
+        if (job, size) in existing:
+            existing[(job, size)].fee = fee
+        else:
+            db.session.add(RateCardLine(rate_card_id=card.id, job=job, size=size, fee=fee))
+    db.session.commit()
+    return jsonify(_card_dict(card))
+
+
+# ── One-off import ───────────────────────────────────────────────────────────
+
+@billing_bp.route('/import-script-defaults', methods=['POST'])
+@jwt_required()
+@require_admin_or_manager
+def import_script_defaults():
+    """Create billing profiles for clients that have none, from values supplied in the request.
+
+    Body: {"clients": {"<sheet name, e.g. Yellands>": {<profile fields>}}}. The old Apps Script
+    constants (recipients, uplifts, formats) are sent in at run time rather than kept in the
+    code, so client contact details never live in the repository.
+
+    Never overwrites an existing profile. Fields are checked like a normal profile edit.
+    Invoicing and pre-inspection emails are forced OFF: each client is switched on in the app
+    on the same day its script trigger is retired, so the two never both send."""
+    supplied = (request.get_json() or {}).get('clients')
+    if not isinstance(supplied, dict) or not supplied:
+        return jsonify({'error': 'send {"clients": {"<name>": {...profile fields...}}}'}), 400
+
+    cleaned = {}
+    for name, values in supplied.items():
+        values = dict(values or {})
+        values['invoice_enabled'] = False
+        values['pre_inspection_enabled'] = False
+        changes, error = _clean_profile(values)
+        if error:
+            return jsonify({'error': f'{name}: {error}'}), 400
+        cleaned[name] = changes
+
+    billing.seed_defaults()
+    created, skipped, unmatched = [], [], list(cleaned)
+    for client in Client.query.all():
+        name = _sheet_name(client)
+        if name not in cleaned:
+            continue
+        unmatched.remove(name)
+        if client.billing_profile is not None:
+            skipped.append(name)
+            continue
+        db.session.add(ClientBillingProfile(client_id=client.id, **cleaned[name]))
+        created.append(name)
+    db.session.commit()
+    return jsonify({'created': created, 'already_had_profile': skipped, 'no_matching_client': unmatched})

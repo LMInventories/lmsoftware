@@ -1,0 +1,114 @@
+"""Billing settings and client profile endpoints: admin/manager only, validated, never overwriting."""
+import pytest
+from flask_jwt_extended import create_access_token
+
+from models import Client, ClientBillingProfile, db
+from routes.billing import billing_bp
+
+
+@pytest.fixture()
+def setup(app, world):
+    app.register_blueprint(billing_bp, url_prefix='/api/billing')
+
+    def headers(user):
+        return {'Authorization': f"Bearer {create_access_token(identity=str(user.id))}"}
+
+    return {**world, 'http': app.test_client(), 'headers': headers}
+
+
+def test_clerk_cannot_read_or_change_billing(setup):
+    http, h = setup['http'], setup['headers'](setup['clerk'])
+    assert http.get('/api/billing/settings', headers=h).status_code == 403
+    assert http.put('/api/billing/profiles/%d' % setup['client'].id, json={}, headers=h).status_code == 403
+
+
+def test_profile_is_created_with_invoicing_off_and_drive_on(setup):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    body = http.get('/api/billing/profiles/%d' % setup['client'].id, headers=h).get_json()
+    assert body['invoice_enabled'] is False and body['save_to_drive'] is True and body['invoice_format'] == 'pdf'
+
+
+def test_manager_edits_recipients_uplift_format_and_drive(setup):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    cid = setup['client'].id
+    res = http.put(f'/api/billing/profiles/{cid}', headers=h, json={
+        'invoice_enabled': True, 'invoice_recipients': 'a@x.com; b@x.com, a@x.com',
+        'pre_inspection_recipients': 'lettings@x.com', 'uplift_pct': '20',
+        'invoice_format': 'xlsx', 'save_to_drive': False})
+    body = res.get_json()
+    assert res.status_code == 200
+    assert body['invoice_recipients'] == 'a@x.com, b@x.com'
+    assert body['pre_inspection_recipients'] == 'lettings@x.com'
+    assert body['uplift_pct'] == 20 and body['invoice_format'] == 'xlsx' and body['save_to_drive'] is False
+
+
+@pytest.mark.parametrize('bad', [
+    {'invoice_format': 'docx'}, {'uplift_pct': 150}, {'uplift_pct': 'ten'},
+    {'invoice_recipients': 'not-an-email'}, {'invoice_send_rule': 'sometimes'},
+    {'pre_inspection_days': -1}, {'rate_card_id': 999},
+])
+def test_bad_values_are_refused(setup, bad):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    assert http.put('/api/billing/profiles/%d' % setup['client'].id, headers=h, json=bad).status_code == 400
+
+
+def test_cannot_turn_invoicing_on_without_a_recipient(setup):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    cid = setup['client'].id
+    assert http.put(f'/api/billing/profiles/{cid}', headers=h, json={'invoice_enabled': True}).status_code == 400
+    assert http.get(f'/api/billing/profiles/{cid}', headers=h).get_json()['invoice_enabled'] is False
+
+
+def test_settings_round_trip_and_validation(setup):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    res = http.put('/api/billing/settings', headers=h,
+                   json={'payee_name': 'Miss R Lee', 'sort_code': '11-22-33', 'email_dry_run': True})
+    assert res.status_code == 200
+    assert http.get('/api/billing/settings', headers=h).get_json()['email_dry_run'] is True
+    assert http.put('/api/billing/settings', headers=h, json={'due_days_final': 'x'}).status_code == 400
+
+
+def test_rate_card_edit_replaces_lines(setup):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    assert len(http.get('/api/billing/rate-card', headers=h).get_json()['lines']) > 20
+    res = http.put('/api/billing/rate-card', headers=h, json={'lines': [
+        {'job': 'Check Out', 'size': '1', 'fee': 115}]})
+    assert res.get_json()['lines'] == [{'job': 'Check Out', 'size': '1', 'fee': 115.0}]
+
+
+SUPPLIED = {'clients': {
+    'Spencer James': {'uplift_pct': 20, 'drive_folder_name': 'Invoice', 'invoice_enabled': True,
+                      'invoice_recipients': 'a@example.com, accounts@example.com',
+                      'pre_inspection_recipients': 'a@example.com'},
+    'Yellands': {'invoice_format': 'xlsx', 'invoice_recipients': 'y@example.com'},
+    'Easthaus': {'invoice_recipients': 'e@example.com'},
+}}
+
+
+def test_import_fills_known_clients_once_and_never_overwrites(setup):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    db.session.add_all([Client(name='Spencer James', email='s@x.com', company='Spencer James'),
+                        Client(name='Jackie', email='j@x.com', company='Yellands Estates')])
+    db.session.commit()
+
+    first = http.post('/api/billing/import-script-defaults', headers=h, json=SUPPLIED).get_json()
+    assert sorted(first['created']) == ['Spencer James', 'Yellands']
+    assert first['no_matching_client'] == ['Easthaus']
+
+    sj = ClientBillingProfile.query.join(Client).filter(Client.company == 'Spencer James').one()
+    assert sj.uplift_pct == 20 and sj.drive_folder_name == 'Invoice'
+    assert sj.invoice_enabled is False and sj.pre_inspection_enabled is False   # forced off
+    assert 'accounts@' in sj.invoice_recipients and 'accounts@' not in sj.pre_inspection_recipients
+
+    sj.uplift_pct = 5
+    db.session.commit()
+    second = http.post('/api/billing/import-script-defaults', headers=h, json=SUPPLIED).get_json()
+    assert second['created'] == [] and sorted(second['already_had_profile']) == ['Spencer James', 'Yellands']
+    assert ClientBillingProfile.query.join(Client).filter(Client.company == 'Spencer James').one().uplift_pct == 5
+
+
+def test_import_refuses_bad_values_and_empty_requests(setup):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    assert http.post('/api/billing/import-script-defaults', headers=h, json={}).status_code == 400
+    bad = {'clients': {'Yellands': {'invoice_recipients': 'nope'}}}
+    assert http.post('/api/billing/import-script-defaults', headers=h, json=bad).status_code == 400

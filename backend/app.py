@@ -327,6 +327,13 @@ def _setup_database():
         _alter_column("inspection_billing.excluded",
                       f"ALTER TABLE inspection_billing ADD COLUMN excluded BOOLEAN NOT NULL DEFAULT {'FALSE' if db.engine.dialect.name == 'postgresql' else '0'}")
 
+    # invoice_sent on the two Finance tables — the sheet's "Invoice Generated?" mark
+    for table in ('inspection_billing', 'historical_jobs'):
+        if not column_exists(table, 'invoice_sent'):
+            default = "0" if _is_sqlite() else "FALSE"
+            _alter_column(f"{table}.invoice_sent",
+                          f"ALTER TABLE {table} ADD COLUMN invoice_sent BOOLEAN NOT NULL DEFAULT {default}")
+
     # client_billing_profiles.pre_inspection_start_date — go-live date for app-sent pre-inspection emails
     if not column_exists('client_billing_profiles', 'pre_inspection_start_date'):
         _alter_column("client_billing_profiles.pre_inspection_start_date",

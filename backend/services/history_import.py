@@ -83,7 +83,7 @@ def read_sheet() -> tuple[Optional[list], Optional[str]]:
         tabs = gs._year_tabs(sheet_id, token) or [{'title': None}]
         rows = []
         for tab in tabs:
-            a1 = gs._a1(tab if tab['title'] else None, 'A2:K')
+            a1 = gs._a1(tab if tab['title'] else None, 'A2:Z')
             url = (f'{gs._SHEETS_BASE}/{sheet_id}/values/{urllib.parse.quote(a1, safe=":")}'
                    '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER')
             values = gs._call(token, 'GET', url, timeout=60).get('values', [])
@@ -99,7 +99,8 @@ def read_sheet() -> tuple[Optional[list], Optional[str]]:
                 rows.append({'tab': tab['title'] or '', 'row': number, 'client': str(cell(0)).strip(), 'clerk': str(cell(1)).strip(),
                              'date': when, 'reference': str(cell(3)).strip(), 'address': str(cell(4)).strip(),
                              'job_text': str(cell(5)).strip(), 'job': normalise_job(cell(5)), 'size': _size(cell(6)),
-                             'fee': _money(cell(7)), 'typing': _money(cell(8)), 'paid': _paid(cell(9)), 'app_id': app_id})
+                             'fee': _money(cell(7)), 'typing': _money(cell(8)), 'paid': _paid(cell(9)), 'app_id': app_id,
+                             'invoiced': _paid(cell(25)) or _paid(cell(23))})
         return rows, None
     except urllib.error.HTTPError as exc:
         return None, f'Sheets GET {exc.code}: {exc.read().decode("utf-8", errors="replace")[:300]}'
@@ -147,7 +148,9 @@ def plan(rows: list) -> dict:
         ref = _norm_ref(r['reference'])
         pools = [by_ref_date.get((ref, r['date']), []) if ref else [],
                  by_addr.get((_norm_address(r['address']), r['job'], r['date']), []),
-                 [i for i in by_ref.get(ref, []) if abs(((i.conduct_date or i.scheduled_date).date() - r['date']).days) <= 7] if ref else []]
+                 [i for i in by_ref.get(ref, []) if abs(((i.conduct_date or i.scheduled_date).date() - r['date']).days) <= 7] if ref else [],
+                 # same place on the same day under a different reference (the sheet and the app disagree on the ref)
+                 [i for (a, _j, d), group in by_addr.items() if a and a == _norm_address(r['address']) and d == r['date'] for i in group]]
         for pool in pools:
             free = [i for i in pool if i.id not in used]
             if len(free) == 1 or (free and r['job'] and any(_job_for(i.inspection_type, i) == r['job'] for i in free)):
@@ -207,7 +210,7 @@ def run(dry: bool = True) -> dict:
     result = {'dry_run': dry, 'duplicates_removed': len(stale), 'sheet_rows': len(rows), 'matched_inspectpro_jobs': len(p['app']),
               'new_history_jobs': len(p['new']), 'already_imported': p['existing'], 'new_by_year': years,
               'unmatched_clients': p['unmatched_clients'], 'unmatched_clerks': p['unmatched_clerks'],
-              'jobs_seen': p['jobs_seen'], 'reconciled': {'fee': 0, 'typing_fee': 0, 'paid': 0}}
+              'jobs_seen': p['jobs_seen'], 'reconciled': {'fee': 0, 'typing_fee': 0, 'paid': 0, 'invoice_sent': 0}}
 
     # For jobs InspectPro already has: bring the sheet's money fields across, never overwriting what the app holds.
     bills = {b.inspection_id: b for b in InspectionBilling.query.all()}
@@ -216,20 +219,24 @@ def run(dry: bool = True) -> dict:
         bill = bills.get(insp.id)
         wants_typing = r['typing'] is not None and (bill is None or bill.typing_fee is None)
         wants_paid = r['paid'] and not insp.invoice_paid
+        wants_sent = r['invoiced'] and not (bill and bill.invoice_sent)
         wants_fee = False
         if r['fee'] is not None and (bill is None or bill.fee_source != 'manual'):
             card_fee, _src = billing.fee_for_inspection(insp, bills=bills, default=default)
             wants_fee = card_fee is None or abs(Decimal(card_fee) - r['fee']) > Decimal('0.005')
-        if not (wants_typing or wants_paid or wants_fee):
+        if not (wants_typing or wants_paid or wants_fee or wants_sent):
             continue
         result['reconciled']['typing_fee'] += wants_typing
         result['reconciled']['paid'] += wants_paid
         result['reconciled']['fee'] += wants_fee
+        result['reconciled']['invoice_sent'] += wants_sent
         if dry:
             continue
         if bill is None:
             bill = bills[insp.id] = InspectionBilling(inspection_id=insp.id)
             db.session.add(bill)
+        if wants_sent:
+            bill.invoice_sent = True
         if wants_typing:
             bill.typing_fee = r['typing']
         if wants_fee:
@@ -246,7 +253,7 @@ def run(dry: bool = True) -> dict:
                 source_key=key, source_tab=r['tab'], source_row=r['row'], client_id=client.id if client else None,
                 client_name=r['client'], clerk_id=clerk.id if clerk else None, clerk_name=r['clerk'], job_date=r['date'],
                 reference=r['reference'], address=r['address'], job=r['job'], job_text=r['job_text'], size=r['size'],
-                fee=r['fee'], typing_fee=r['typing'], paid=r['paid'],
+                fee=r['fee'], typing_fee=r['typing'], paid=r['paid'], invoice_sent=r['invoiced'],
                 paid_at=datetime.now(timezone.utc) if r['paid'] else None))
         db.session.commit()
     return result

@@ -12,7 +12,7 @@ from services import billing, history_import
 
 def row(**kw):
     base = dict(tab='2025', row=2, client='Acme', clerk='Sam', date=date(2025, 11, 3), reference='A1', address='1 Old Street',
-                job_text='Inventory CI', job='Inventory & Check In', size='2', fee=Decimal('130.00'), typing=None, paid=False, app_id=None)
+                job_text='Inventory CI', job='Inventory & Check In', size='2', fee=Decimal('130.00'), typing=None, paid=False, app_id=None, invoiced=False)
     return {**base, **kw}
 
 
@@ -71,7 +71,7 @@ def test_jobs_inspectpro_already_has_are_not_duplicated_but_money_is_brought_acr
                           job_text='CO', app_id=insp.id, paid=True, typing=Decimal('4.50'), fee=Decimal('99.00'))]
     out = history_import.run(dry=False)
     assert out['new_history_jobs'] == 0 and out['matched_inspectpro_jobs'] == 1
-    assert out['reconciled'] == {'fee': 1, 'typing_fee': 1, 'paid': 1}
+    assert out['reconciled'] == {'fee': 1, 'typing_fee': 1, 'paid': 1, 'invoice_sent': 0}
     bill = InspectionBilling.query.filter_by(inspection_id=insp.id).one()
     assert bill.typing_fee == Decimal('4.50') and bill.fee == Decimal('99.00') and bill.fee_source == 'manual'
     assert Inspection.query.get(insp.id).invoice_paid is True
@@ -161,3 +161,33 @@ def test_earlier_wrong_history_copies_of_real_jobs_are_removed_on_the_next_run(s
     _job(setup, '11553', '27 Felixstowe Ct', datetime(2026, 5, 1))         # ...now it does (e.g. the match was missed before)
     out = history_import.run(dry=False)
     assert out['duplicates_removed'] == 1 and HistoricalJob.query.count() == 0 and out['reconciled']['paid'] == 1
+
+
+def test_same_address_and_day_under_a_different_reference_is_the_same_job(setup):
+    insp = _job(setup, 'INS-12', 'Flat 1 Brook House, 418a Hale End Road', datetime(2026, 4, 18))
+    setup['rows'].append(row(tab='2026', reference='LM00072', date=date(2026, 4, 18), address='Flat 1 Brook House, 418a Hale End Road',
+                             paid=True, invoiced=True))
+    out = history_import.run(dry=False)
+    assert out['new_history_jobs'] == 0 and out['matched_inspectpro_jobs'] == 1
+    assert out['reconciled']['invoice_sent'] == 1
+    assert InspectionBilling.query.filter_by(inspection_id=insp.id).one().invoice_sent is True
+
+
+def test_invoice_sent_is_carried_for_history_and_can_be_toggled(setup):
+    setup['rows'].append(row(invoiced=True))
+    history_import.run(dry=False)
+    h = setup['h'](setup['manager'])
+    only = setup['http'].get('/api/billing/ledger', headers=h).get_json()[0]
+    assert only['invoice_sent'] is True
+    off = setup['http'].put(f"/api/billing/history/{only['history_id']}", json={'invoice_sent': False}, headers=h).get_json()
+    assert off['invoice_sent'] is False
+
+
+def test_jobs_still_to_happen_are_listed_but_not_counted_as_earnings(setup):
+    from datetime import timedelta
+    setup['rows'] += [row(), row(row=3, reference='F1', address='3 Future Street', date=date.today() + timedelta(days=9))]
+    history_import.run(dry=False)
+    h = setup['h'](setup['manager'])
+    assert len(setup['http'].get('/api/billing/ledger', headers=h).get_json()) == 2
+    years = setup['http'].get('/api/billing/summary', headers=h).get_json()['years']
+    assert [(y['year'], y['jobs']) for y in years] == [('2025', 1)]

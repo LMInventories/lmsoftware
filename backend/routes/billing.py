@@ -360,6 +360,7 @@ def _ledger_row(insp, bills, invoices, rules=(), default=billing._UNSET) -> dict
         'typing_fee':    float(bill.typing_fee) if bill and bill.typing_fee is not None else None,
         'paid':          bool(insp.invoice_paid),
         'invoice_status': invoice.status if invoice else None,
+        'invoice_sent':  bool((bill and bill.invoice_sent) or (invoice and invoice.status == 'sent')),
         'cancelled':     (insp.inspection_type or '') == 'cancellation',
     }
 
@@ -397,7 +398,7 @@ def _history_rows(year=None, client_id=None, rules=()) -> list:
             'fee': float(fee) if fee is not None else None, 'fee_source': source,
             'clerk_pay': float(pay) if pay is not None else None, 'clerk_id': h.clerk_id,
             'typing_fee': float(h.typing_fee) if h.typing_fee is not None else None,
-            'paid': bool(h.paid), 'invoice_status': None, 'cancelled': job == 'Cancellation',
+            'paid': bool(h.paid), 'invoice_status': None, 'invoice_sent': bool(h.invoice_sent), 'cancelled': job == 'Cancellation',
         })
     return rows
 
@@ -450,9 +451,10 @@ def summary():
     rules = _rules()
     default = billing.default_card()
     all_rows = [_ledger_row(insp, bills, invoices, rules, default) for insp in inspections] + _history_rows(rules=rules)
+    today_iso = __import__('datetime').date.today().isoformat()
     for row in all_rows:
-        if not row['date']:
-            continue
+        if not row['date'] or row['date'] > today_iso:
+            continue                      # undated or still to happen: not earnings yet
         fee = row['fee'] or 0.0
         y = years[row['date'][:4]]
         y['jobs'] += 1
@@ -524,6 +526,8 @@ def update_ledger_row(inspection_id):
 
     if 'excluded' in data:
         bill.excluded = bool(data['excluded'])
+    if 'invoice_sent' in data:
+        bill.invoice_sent = bool(data['invoice_sent'])
     if 'paid' in data:
         insp.invoice_paid = bool(data['paid'])
         bill.paid_at = datetime.now(timezone.utc) if insp.invoice_paid else None
@@ -563,6 +567,8 @@ def update_history_row(history_id):
     except (InvalidOperation, ValueError) as exc:
         db.session.rollback()
         return jsonify({'error': str(exc) if isinstance(exc, ValueError) and 'negative' in str(exc) else 'amounts must be numbers'}), 400
+    if 'invoice_sent' in data:
+        job.invoice_sent = bool(data['invoice_sent'])
     if 'paid' in data:
         job.paid = bool(data['paid'])
         job.paid_at = datetime.now(timezone.utc) if job.paid else None

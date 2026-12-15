@@ -1038,6 +1038,7 @@ class InspectionBilling(db.Model):
     fee_source    = db.Column(db.String(10), default='rate_card', nullable=False)   # rate_card | manual
     paid_at       = db.Column(db.DateTime)
     excluded      = db.Column(db.Boolean, default=False, nullable=False)   # a test or non-job: left out of Finance entirely
+    invoice_sent  = db.Column(db.Boolean, default=False, nullable=False)   # the sheet's "Invoice Generated?": marked by hand or by the app
 
 
 class Invoice(db.Model):
@@ -1131,4 +1132,5 @@ class HistoricalJob(db.Model):
     typing_fee  = db.Column(db.Numeric(10, 2))
     paid        = db.Column(db.Boolean, default=False, nullable=False)
     paid_at     = db.Column(db.DateTime)
+    invoice_sent = db.Column(db.Boolean, default=False, nullable=False)
     imported_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))

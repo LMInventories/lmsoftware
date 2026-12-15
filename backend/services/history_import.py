@@ -117,7 +117,9 @@ def plan(rows: list) -> dict:
     from routes.billing import _sheet_name
     from services.google_sheets import _job_for
 
+    from sqlalchemy.orm import selectinload
     inspections = billing.light(Inspection.query.join(Property, Inspection.property_id == Property.id)
+                                .options(selectinload(Inspection.property).selectinload(Property.client))
                                 .filter(Inspection.inspection_type != 'heads_up')).all()
     by_id = {i.id: i for i in inspections}
     by_fallback = {}
@@ -179,13 +181,15 @@ def run(dry: bool = True) -> dict:
               'jobs_seen': p['jobs_seen'], 'reconciled': {'fee': 0, 'typing_fee': 0, 'paid': 0}}
 
     # For jobs InspectPro already has: bring the sheet's money fields across, never overwriting what the app holds.
+    bills = {b.inspection_id: b for b in InspectionBilling.query.all()}
+    default = billing.default_card()
     for r, insp in p['app']:
-        bill = InspectionBilling.query.filter_by(inspection_id=insp.id).first()
+        bill = bills.get(insp.id)
         wants_typing = r['typing'] is not None and (bill is None or bill.typing_fee is None)
         wants_paid = r['paid'] and not insp.invoice_paid
         wants_fee = False
         if r['fee'] is not None and (bill is None or bill.fee_source != 'manual'):
-            card_fee, _src = billing.fee_for_inspection(insp)
+            card_fee, _src = billing.fee_for_inspection(insp, bills=bills, default=default)
             wants_fee = card_fee is None or abs(Decimal(card_fee) - r['fee']) > Decimal('0.005')
         if not (wants_typing or wants_paid or wants_fee):
             continue
@@ -195,7 +199,7 @@ def run(dry: bool = True) -> dict:
         if dry:
             continue
         if bill is None:
-            bill = InspectionBilling(inspection_id=insp.id)
+            bill = bills[insp.id] = InspectionBilling(inspection_id=insp.id)
             db.session.add(bill)
         if wants_typing:
             bill.typing_fee = r['typing']

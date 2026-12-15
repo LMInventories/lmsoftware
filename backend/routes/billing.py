@@ -415,8 +415,9 @@ def ledger():
         return jsonify({'error': 'year and client_id must be numbers'}), 400
 
     billing.seed_defaults()
-    inspections = [i for i in _ledger_query(year, client_id).all() if not billing.is_backdated(i)]
     bills = {b.inspection_id: b for b in InspectionBilling.query.all()}
+    inspections = [i for i in _ledger_query(year, client_id).all()
+                   if not billing.is_backdated(i) and not (bills.get(i.id) and bills[i.id].excluded)]
     invoices = {i.inspection_id: i for i in Invoice.query.all()}
     rules = _rules()
     default = billing.default_card()
@@ -437,8 +438,9 @@ def summary():
     from collections import defaultdict
     from models import InspectionBilling, Invoice
     billing.seed_defaults()
-    inspections = [i for i in _ledger_query().all() if not billing.is_backdated(i)]
     bills = {b.inspection_id: b for b in InspectionBilling.query.all()}
+    inspections = [i for i in _ledger_query().all()
+                   if not billing.is_backdated(i) and not (bills.get(i.id) and bills[i.id].excluded)]
     invoices = {i.inspection_id: i for i in Invoice.query.all()}
 
     years = defaultdict(lambda: {'jobs': 0, 'earnings': 0.0})
@@ -520,6 +522,8 @@ def update_ledger_row(inspection_id):
         db.session.rollback()
         return jsonify({'error': str(exc)}), 400
 
+    if 'excluded' in data:
+        bill.excluded = bool(data['excluded'])
     if 'paid' in data:
         insp.invoice_paid = bool(data['paid'])
         bill.paid_at = datetime.now(timezone.utc) if insp.invoice_paid else None

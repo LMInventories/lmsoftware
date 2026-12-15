@@ -1037,6 +1037,7 @@ class InspectionBilling(db.Model):
     typing_fee    = db.Column(db.Numeric(10, 2))
     fee_source    = db.Column(db.String(10), default='rate_card', nullable=False)   # rate_card | manual
     paid_at       = db.Column(db.DateTime)
+    excluded      = db.Column(db.Boolean, default=False, nullable=False)   # a test or non-job: left out of Finance entirely
 
 
 class Invoice(db.Model):

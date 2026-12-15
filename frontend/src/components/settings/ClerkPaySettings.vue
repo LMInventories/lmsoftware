@@ -26,7 +26,7 @@ function flash(t) { msg.value = t; setTimeout(() => { if (msg.value === t) msg.v
 function fail(e) { error.value = e.response?.data?.error || 'That did not save.'; setTimeout(() => (error.value = ''), 6000) }
 
 async function load() {
-  loading.value = true
+  if (!rules.value.length) loading.value = true       // first load only: later refreshes keep the table on screen
   try {
     const [t, c, r] = await Promise.all([api.getClerkTariff(), api.getClients(), api.getRateCard()])
     rules.value = t.data.rules

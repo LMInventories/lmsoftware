@@ -76,7 +76,7 @@ def test_cannot_invoice_without_the_basics(setup, what, expect):
 
 
 def test_files_follow_the_clients_format_and_credit_note(setup):
-    p = profile(setup, invoice_format='both', credit_note_enabled=True)
+    p = profile(setup, invoice_format='both', credit_note_enabled=True, uplift_pct=10)
     inv, _, _ = invoicing.generate_invoice(job(setup, address='5 Test/Road: Flat 1'))
     names = [f[0] for f in invoicing.files_for(inv, p)]
     assert names == ['Invoice - Inventory & Check In - 5 Test Road Flat 1.pdf',

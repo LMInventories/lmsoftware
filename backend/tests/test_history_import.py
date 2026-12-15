@@ -198,3 +198,20 @@ def test_address_with_a_postcode_added_is_still_the_same_place(setup):
     setup['rows'].append(row(tab='2026', reference='LM00072', date=date(2026, 4, 18), address='Flat 1 Brook House, 418a Hale End Road, E4 9PB'))
     assert history_import.run(dry=True)['matched_inspectpro_jobs'] == 1
     assert history_import._same_place('1 high st', '10 high st') is False
+
+
+def test_a_history_copy_whose_sheet_reference_was_later_edited_is_still_removed_once_the_job_exists(setup):
+    setup['rows'].append(row(tab='2026', reference='LM00072', date=date(2026, 4, 18), address='Flat 1 Brook House, 418a Hale End Road, E4 9PB'))
+    assert history_import.run(dry=False)['new_history_jobs'] == 1
+    _job(setup, 'INS-12', 'Flat 1 Brook House, 418a Hale End Road', datetime(2026, 4, 18))
+    setup['rows'][0]['reference'] = 'INS-12'                      # the sheet's reference was changed to the app's
+    out = history_import.run(dry=False)
+    assert out['duplicates_removed'] == 1 and HistoricalJob.query.count() == 0 and out['matched_inspectpro_jobs'] == 1
+
+
+def test_a_history_row_with_no_matching_job_is_never_removed(setup):
+    setup['rows'].append(row())
+    history_import.run(dry=False)
+    setup['rows'][0]['reference'] = 'RENAMED'
+    out = history_import.run(dry=False)
+    assert out['duplicates_removed'] == 0 and HistoricalJob.query.filter_by(reference='A1').count() == 1

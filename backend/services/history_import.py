@@ -175,6 +175,7 @@ def plan(rows: list) -> dict:
         people.setdefault((u.name or '').split(' ')[0].lower(), []).append(u)
 
     existing = {k for (k,) in HistoricalJob.query.with_entities(HistoricalJob.source_key).all()}
+    current_keys = set()
     out = {'app': [], 'new': [], 'stale': set(), 'existing': 0, 'unmatched_clients': {}, 'unmatched_clerks': {}, 'jobs_seen': {}}
     seen_keys = {}
     rows = sorted(rows, key=lambda r: r['app_id'] is None)      # rows that name their job claim it first
@@ -182,6 +183,7 @@ def plan(rows: list) -> dict:
         out['jobs_seen'][r['job_text'] or '(blank)'] = out['jobs_seen'].get(r['job_text'] or '(blank)', 0) + 1
         insp = find(r)
         base = '|'.join([r['tab'], r['reference'], r['date'].isoformat(), r['job'], _norm_address(r['address'])]).lower()[:380]
+        current_keys.add(base)
         if insp is not None:
             used.add(insp.id)
             out['app'].append((r, insp))
@@ -200,6 +202,15 @@ def plan(rows: list) -> dict:
         if r['clerk'] and clerk is None:
             out['unmatched_clerks'][r['clerk']] = out['unmatched_clerks'].get(r['clerk'], 0) + 1
         out['new'].append((key, r, client, clerk))
+    # A history copy whose sheet row was edited (e.g. its reference changed) no longer matches by key, but if the
+    # same place on the same day is now a real InspectPro job, the copy is a duplicate: drop it.
+    claimed = [((i.conduct_date or i.scheduled_date).date(), _norm_address(i.property.address if i.property else ''))
+               for _r, i in out['app'] if (i.conduct_date or i.scheduled_date)]
+    for h in HistoricalJob.query.all():
+        if h.source_key in current_keys or h.source_key in out['stale']:
+            continue
+        if any(h.job_date == day and _same_place(_norm_address(h.address), addr) for day, addr in claimed):
+            out['stale'].add(h.source_key)
     return out
 
 

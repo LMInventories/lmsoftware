@@ -275,6 +275,13 @@ def import_script_defaults():
 _NOT_BILLABLE_TYPES = ('heads_up',)
 
 
+def _rules():
+    from models import ClerkTariffRule
+    from services import clerk_pay
+    clerk_pay.seed_default_rule()
+    return ClerkTariffRule.query.all()
+
+
 def _ledger_query(year=None, client_id=None):
     from models import Inspection, Property
     q = (Inspection.query.join(Property, Inspection.property_id == Property.id)
@@ -288,14 +295,18 @@ def _ledger_query(year=None, client_id=None):
     return q
 
 
-def _ledger_row(insp, bills, invoices) -> dict:
+def _ledger_row(insp, bills, invoices, rules=()) -> dict:
     from services.google_sheets import _job_for
+    from services import clerk_pay
     prop = insp.property
     client = prop.client if prop else None
     fee, source = billing.fee_for_inspection(insp)
     bill = bills.get(insp.id)
     when = insp.conduct_date or insp.scheduled_date
     invoice = invoices.get(insp.id)
+    job = _job_for(insp.inspection_type, insp)
+    pay = clerk_pay.clerk_pay(rules, insp.inspector, client.id if client else None, job,
+                              prop.bedrooms if prop else None, fee)
     return {
         'inspection_id': insp.id,
         'client':        _sheet_name(client) if client else '',
@@ -303,10 +314,12 @@ def _ledger_row(insp, bills, invoices) -> dict:
         'date':          when.date().isoformat() if when else None,
         'reference':     insp.reference_number or '',
         'address':       prop.address if prop else '',
-        'job':           _job_for(insp.inspection_type, insp),
+        'job':           job,
         'size':          billing.size_key(prop.bedrooms if prop else None),
         'fee':           float(fee) if fee is not None else None,
         'fee_source':    source,
+        'clerk_pay':     float(pay) if pay is not None else None,
+        'clerk_id':      insp.inspector_id,
         'typing_fee':    float(bill.typing_fee) if bill and bill.typing_fee is not None else None,
         'paid':          bool(insp.invoice_paid),
         'invoice_status': invoice.status if invoice else None,
@@ -330,7 +343,8 @@ def ledger():
     inspections = _ledger_query(year, client_id).all()
     bills = {b.inspection_id: b for b in InspectionBilling.query.all()}
     invoices = {i.inspection_id: i for i in Invoice.query.all()}
-    rows = [_ledger_row(i, bills, invoices) for i in inspections]
+    rules = _rules()
+    rows = [_ledger_row(i, bills, invoices, rules) for i in inspections]
     if request.args.get('paid') in ('0', '1'):
         want = request.args['paid'] == '1'
         rows = [r for r in rows if r['paid'] == want]
@@ -353,8 +367,10 @@ def summary():
     years = defaultdict(lambda: {'jobs': 0, 'earnings': 0.0})
     clients = defaultdict(lambda: {'jobs': 0, 'months': set()})
     owed, owed_jobs = 0.0, 0
+    per_clerk = {}
+    rules = _rules()
     for insp in inspections:
-        row = _ledger_row(insp, bills, invoices)
+        row = _ledger_row(insp, bills, invoices, rules)
         if not row['date']:
             continue
         fee = row['fee'] or 0.0
@@ -367,6 +383,14 @@ def summary():
         if not row['paid'] and row['date'] <= __import__('datetime').date.today().isoformat():
             owed += fee
             owed_jobs += 1
+            who = per_clerk.setdefault(row['clerk_id'], {'clerk': row['clerk'] or '(unassigned)', 'owed': 0.0,
+                                                          'office_fee': 0.0, 'jobs': 0, 'no_rate': 0})
+            who['jobs'] += 1
+            if row['clerk_pay'] is None:
+                who['no_rate'] += 1
+            else:
+                who['owed'] += row['clerk_pay']
+                who['office_fee'] += fee - row['clerk_pay']
 
     return jsonify({
         'years': [{'year': y, **v, 'earnings': round(v['earnings'], 2)} for y, v in sorted(years.items())],
@@ -374,6 +398,9 @@ def summary():
                             'avg_per_month': round(v['jobs'] / max(len(v['months']), 1), 2)}
                            for n, v in clients.items()), key=lambda r: -r['jobs']),
         'owed': {'amount': round(owed, 2), 'jobs': owed_jobs},
+        'clerks': sorted(({**v, 'owed': round(v['owed'], 2), 'office_fee': round(v['office_fee'], 2)}
+                          for v in per_clerk.values()), key=lambda v: v['clerk']),
+        'office_fees_owed': round(sum(v['office_fee'] for v in per_clerk.values()), 2),
         'total_earnings': round(sum(v['earnings'] for v in years.values()), 2),
     })
 
@@ -428,4 +455,114 @@ def update_ledger_row(inspection_id):
             print(f'[sheets] paid mirror failed (non-fatal): {exc}')
 
     from models import Invoice
-    return jsonify(_ledger_row(insp, {insp.id: bill}, {i.inspection_id: i for i in Invoice.query.filter_by(inspection_id=insp.id)}))
+    return jsonify(_ledger_row(insp, {insp.id: bill}, {i.inspection_id: i for i in Invoice.query.filter_by(inspection_id=insp.id)}, _rules()))
+
+
+# ── Clerk tariff ─────────────────────────────────────────────────────────────
+
+_ROLES = ('admin', 'manager', 'clerk', 'typist')
+
+
+def _clean_rule(data: dict):
+    from models import User
+    from services import clerk_pay
+    out = {}
+    for key in ('user_id', 'client_id'):
+        if data.get(key) not in (None, ''):
+            try:
+                out[key] = int(data[key])
+            except (TypeError, ValueError):
+                return None, f'{key} must be a number'
+        else:
+            out[key] = None
+    if out['user_id'] is not None and db.session.get(User, out['user_id']) is None:
+        return None, 'that person does not exist'
+    if out['client_id'] is not None and db.session.get(Client, out['client_id']) is None:
+        return None, 'that client does not exist'
+
+    role = data.get('role') or None
+    if role is not None and role not in _ROLES:
+        return None, f'role must be one of {", ".join(_ROLES)}'
+    out['role'] = role
+    out['job'] = (data.get('job') or '').strip() or None
+
+    for key in ('min_beds', 'max_beds'):
+        if data.get(key) in (None, ''):
+            out[key] = None
+        else:
+            try:
+                out[key] = int(data[key])
+            except (TypeError, ValueError):
+                return None, f'{key} must be a whole number'
+            if out[key] < 0:
+                return None, f'{key} cannot be negative'
+    if out['min_beds'] is not None and out['max_beds'] is not None and out['min_beds'] > out['max_beds']:
+        return None, 'min_beds cannot be more than max_beds'
+
+    if data.get('method') not in clerk_pay.METHODS:
+        return None, f'method must be one of {", ".join(clerk_pay.METHODS)}'
+    out['method'] = data['method']
+    try:
+        amount = Decimal(str(data.get('amount')))
+    except InvalidOperation:
+        return None, 'amount must be a number'
+    if amount < 0 or (out['method'] == 'percent' and amount > 100):
+        return None, 'amount must be 0 or more (and at most 100 for a percentage)'
+    out['amount'] = billing.money(amount)
+    out['note'] = (data.get('note') or '').strip() or None
+    return out, None
+
+
+@billing_bp.route('/tariff', methods=['GET'])
+@jwt_required()
+@require_admin_or_manager
+def get_tariff():
+    from models import ClerkTariffRule, User
+    from services import clerk_pay
+    clerk_pay.seed_default_rule()
+    people = User.query.filter(User.role.in_(('admin', 'manager', 'clerk')), User.is_ai.is_(False)).order_by(User.name).all()
+    return jsonify({
+        'rules':   [r.to_dict() for r in ClerkTariffRule.query.order_by(ClerkTariffRule.id).all()],
+        'people':  [{'id': u.id, 'name': u.name, 'role': u.role} for u in people],
+        'methods': list(clerk_pay.METHODS),
+    })
+
+
+@billing_bp.route('/tariff', methods=['POST'])
+@jwt_required()
+@require_admin_or_manager
+def add_tariff_rule():
+    from models import ClerkTariffRule
+    fields, error = _clean_rule(request.get_json() or {})
+    if error:
+        return jsonify({'error': error}), 400
+    rule = ClerkTariffRule(**fields)
+    db.session.add(rule)
+    db.session.commit()
+    return jsonify(rule.to_dict()), 201
+
+
+@billing_bp.route('/tariff/<int:rule_id>', methods=['PUT'])
+@jwt_required()
+@require_admin_or_manager
+def update_tariff_rule(rule_id):
+    from models import ClerkTariffRule
+    rule = db.get_or_404(ClerkTariffRule, rule_id)
+    fields, error = _clean_rule(request.get_json() or {})
+    if error:
+        return jsonify({'error': error}), 400
+    for key, value in fields.items():
+        setattr(rule, key, value)
+    db.session.commit()
+    return jsonify(rule.to_dict())
+
+
+@billing_bp.route('/tariff/<int:rule_id>', methods=['DELETE'])
+@jwt_required()
+@require_admin_or_manager
+def delete_tariff_rule(rule_id):
+    from models import ClerkTariffRule
+    rule = db.get_or_404(ClerkTariffRule, rule_id)
+    db.session.delete(rule)
+    db.session.commit()
+    return jsonify({'deleted': True})

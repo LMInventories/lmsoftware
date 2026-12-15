@@ -8,6 +8,7 @@ import TranscriptionSettings  from '../components/settings/TranscriptionSettings
 import EmailsSettings         from '../components/settings/EmailsSettings.vue'
 import IntegrationsSettings   from '../components/settings/IntegrationsSettings.vue'
 import BillingSettings        from '../components/settings/BillingSettings.vue'
+import ClerkPaySettings       from '../components/settings/ClerkPaySettings.vue'
 import FixedSectionsSettings   from './settings/FixedSectionsSettings.vue'
 import MidtermSectionsSettings from './settings/MidtermSectionsSettings.vue'
 import HeadsUpSectionsSettings from './settings/HeadsUpSectionsSettings.vue'
@@ -26,8 +27,11 @@ const GROUPS = [
   ] },
   { label: 'Communication', tabs: [
     { id: 'emails', label: 'Emails', component: EmailsSettings },
-    { id: 'billing', label: 'Billing & invoices', component: BillingSettings },
     { id: 'integrations', label: 'Integrations', component: IntegrationsSettings },
+  ] },
+  { label: 'Finance', tabs: [
+    { id: 'billing', label: 'Billing & invoices', component: BillingSettings },
+    { id: 'clerk-pay', label: 'Clerk pay', component: ClerkPaySettings },
   ] },
   { label: 'AI', tabs: [
     { id: 'transcription', label: 'Transcription', component: TranscriptionSettings },

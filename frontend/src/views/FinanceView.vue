@@ -79,10 +79,10 @@ const editAmount = (row, field, event) => {
 }
 
 function exportCsv() {
-  const head = ['Client', 'Clerk', 'Date', 'Reference', 'Address', 'Job', 'Size', 'Fee', 'Typing', 'Paid', 'Invoice']
+  const head = ['Client', 'Clerk', 'Date', 'Reference', 'Address', 'Job', 'Size', 'Fee', 'Clerk pay', 'Typing', 'Paid', 'Invoice']
   const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
   const lines = shown.value.map(r => [r.client, r.clerk, dateText(r.date), r.reference, r.address, r.job, r.size,
-    r.fee ?? '', r.typing_fee ?? '', r.paid ? 'Yes' : 'No', r.invoice_status || ''].map(esc).join(','))
+    r.fee ?? '', r.clerk_pay ?? '', r.typing_fee ?? '', r.paid ? 'Yes' : 'No', r.invoice_status || ''].map(esc).join(','))
   const blob = new Blob(['\uFEFF' + [head.map(esc).join(','), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
@@ -108,6 +108,16 @@ function exportCsv() {
         <div class="fin-label">Money owed</div>
         <div class="fin-big">{{ money(summary.owed.amount) }}</div>
         <div class="fin-sub">{{ summary.owed.jobs }} past job{{ summary.owed.jobs === 1 ? '' : 's' }} not marked paid</div>
+      </div>
+      <div class="fin-card">
+        <div class="fin-label">Owed to clerks</div>
+        <table class="fin-mini">
+          <tr v-for="c in summary.clerks" :key="c.clerk">
+            <td>{{ c.clerk }}</td><td>{{ c.jobs }} jobs</td>
+            <td class="num">{{ money(c.owed) }}<span v-if="c.no_rate" class="fin-warn" title="Some jobs have no fee yet"> *</span></td>
+          </tr>
+          <tr class="fin-office"><td colspan="2">Office fees</td><td class="num">{{ money(summary.office_fees_owed) }}</td></tr>
+        </table>
       </div>
       <div class="fin-card">
         <div class="fin-label">Total earnings</div>
@@ -151,11 +161,11 @@ function exportCsv() {
       <table class="fin-table">
         <thead>
           <tr><th>Client</th><th>Clerk</th><th>Date</th><th>Ref</th><th>Address</th><th>Job</th><th>Size</th>
-              <th class="num">Fee</th><th class="num">Typing</th><th>Invoice</th><th class="c">Paid</th></tr>
+              <th class="num">Fee</th><th class="num" title="What the clerk is paid under the clerk pay tariff">Clerk pay</th><th class="num">Typing</th><th>Invoice</th><th class="c">Paid</th></tr>
         </thead>
         <tbody>
-          <tr v-if="loading"><td colspan="11" class="fin-empty">Loading…</td></tr>
-          <tr v-else-if="!shown.length"><td colspan="11" class="fin-empty">No jobs match.</td></tr>
+          <tr v-if="loading"><td colspan="12" class="fin-empty">Loading…</td></tr>
+          <tr v-else-if="!shown.length"><td colspan="12" class="fin-empty">No jobs match.</td></tr>
           <tr v-for="r in shown" :key="r.inspection_id" :class="rowClass(r)">
             <td>{{ r.client }}</td>
             <td>{{ r.clerk }}</td>
@@ -170,6 +180,7 @@ function exportCsv() {
                      :title="r.fee_source === 'manual' ? 'Typed in. Clear it to use the rate card.' : r.fee == null ? 'No rate for this job and size' : 'From the rate card. Type to override.'"
                      @change="editAmount(r, 'fee', $event)" inputmode="decimal" />
             </td>
+            <td class="num pay">{{ money(r.clerk_pay) }}</td>
             <td class="num">
               <input class="amt" :value="r.typing_fee ?? ''" @change="editAmount(r, 'typing_fee', $event)" inputmode="decimal" />
             </td>
@@ -182,7 +193,7 @@ function exportCsv() {
         </tbody>
         <tfoot v-if="shown.length">
           <tr><td colspan="7">{{ shown.length }} jobs shown · unpaid and past: {{ money(shownUnpaid) }}</td>
-              <td class="num">{{ money(shownTotal) }}</td><td colspan="3"></td></tr>
+              <td class="num">{{ money(shownTotal) }}</td><td colspan="4"></td></tr>
         </tfoot>
       </table>
     </div>
@@ -205,6 +216,9 @@ function exportCsv() {
 .fin-mini { width: 100%; font-size: var(--text-sm); border-collapse: collapse; }
 .fin-mini td { padding: 2px 0; color: var(--text-label); }
 .fin-mini td.num { text-align: right; color: var(--text); font-weight: 600; }
+.fin-office td { border-top: 1px solid var(--border-light); padding-top: 4px; }
+.fin-warn { color: var(--warning); }
+.fin-table td.pay { color: var(--text-muted); }
 
 .fin-filters { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-3); }
 .fin-filters label { display: flex; flex-direction: column; gap: 3px; font-size: var(--text-xs); font-weight: 600; color: var(--text-label); }

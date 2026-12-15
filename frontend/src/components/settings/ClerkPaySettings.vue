@@ -98,9 +98,8 @@ async function remove(r) {
   <div class="cp">
     <h2>Clerk pay</h2>
     <p class="hint">
-      What each clerk, manager or admin is paid for a job. Money owed on the Finance page is worked out from these rules.
-      When more than one rule fits a job, the most specific wins: a named person, then a role, then a client, then a job type, then bedrooms.
-      The starting rule matches the master sheet: the job fee less a £5 office fee, for everyone.
+      Manage what each role or person is paid for a job. Set a rate for everyone, for a role, or for one person,
+      and narrow it by client, job type or bedrooms where you need to.
     </p>
 
     <div v-if="msg" class="msg ok" role="status">{{ msg }}</div>
@@ -119,7 +118,7 @@ async function remove(r) {
               <td class="note">{{ r.note }}</td>
               <td class="act"><button class="link" @click="startEdit(r)">Edit</button><button class="link del" @click="remove(r)">Delete</button></td>
             </tr>
-            <tr v-if="!ordered.length"><td colspan="5" class="empty">No rules. Clerks will show no pay until you add one.</td></tr>
+            <tr v-if="!ordered.length"><td colspan="5" class="empty">No rates set yet. Add a rule to start working out clerk pay.</td></tr>
           </tbody>
         </table>
       </div>

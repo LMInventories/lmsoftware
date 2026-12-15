@@ -700,3 +700,17 @@ def run_pre_inspection():
     """Run the pre-inspection email job now. ?dry=1 only lists what it would send and changes nothing."""
     from services import pre_inspection
     return jsonify(pre_inspection.run_daily(dry=request.args.get('dry') == '1'))
+
+
+@billing_bp.route('/email-defaults', methods=['GET'])
+@jwt_required()
+@require_admin_or_manager
+def email_defaults():
+    """The standard wording (the old script's) and the placeholders available, for the settings screen."""
+    from services import invoicing, pre_inspection
+    return jsonify({
+        'invoice':        {'subject': invoicing.DEFAULT_SUBJECT, 'body': invoicing.DEFAULT_BODY,
+                           'placeholders': ['address', 'reference', 'job', 'date', 'total', 'company', 'client']},
+        'pre_inspection': {'subject': pre_inspection.DEFAULT_SUBJECT, 'body': pre_inspection.DEFAULT_BODY,
+                           'placeholders': ['address', 'date', 'reference', 'company', 'client']},
+    })

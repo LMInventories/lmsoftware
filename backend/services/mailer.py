@@ -43,11 +43,12 @@ def invalid_addresses(value) -> list[str]:
 
 def fill_template(template: str, values: dict) -> str:
     """HTML for an email body: the text is escaped, {placeholders} are replaced with escaped values
-    (unknown ones are left as typed) and line breaks become <br>."""
+    (unknown ones are left as typed), **text** becomes bold and line breaks become <br>."""
     import html
     out = html.escape(template)
     for key, value in values.items():
         out = out.replace('{' + key + '}', html.escape(str(value)))
+    out = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', out)          # **bold**
     return out.replace('\n', '<br>')
 
 

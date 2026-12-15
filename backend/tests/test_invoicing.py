@@ -106,6 +106,7 @@ def test_send_uses_client_recipients_files_subject_and_bcc(setup):
     assert mail['to'] == ['a@example.com', 'b@example.com'] and mail['bcc'] == ['audit@example.com']
     assert mail['subject'] == 'Invoice Attached – 9 Elm Road' and mail['files'] == [invoicing.file_name('pdf', inv)]
     assert 'Please find attached the invoice' in mail['html']
+    assert '<b>9 Elm Road</b>' in mail['html']                       # the script bolded the address
 
 
 def test_custom_wording_is_used_and_escaped(setup):
@@ -244,3 +245,17 @@ def test_run_endpoint_dry_lists_without_changing(setup):
     job(setup, '2026-12-10')
     out = http.post('/api/billing/invoices/run?dry=1', headers=h).get_json()
     assert len(out['generated']) == 1 and Invoice.query.count() == 0
+
+
+def test_client_and_bold_placeholders_in_custom_wording(setup):
+    profile(setup, invoice_body='Dear {client}, **{reference}** is {total}')
+    inv, _, _ = invoicing.generate_invoice(job(setup))
+    invoicing.send_invoice(inv)
+    assert setup['sent'][0]['html'] == 'Dear Acme Lettings, <b>LM100</b> is £130.00'
+
+
+def test_email_defaults_endpoint_lists_wording_and_placeholders(setup):
+    out = setup['http'].get('/api/billing/email-defaults', headers=setup['h'](setup['manager'])).get_json()
+    assert out['invoice']['subject'] == 'Invoice Attached – {address}' and '{client}' not in out['invoice']['subject']
+    assert 'client' in out['invoice']['placeholders'] and 'date' in out['pre_inspection']['placeholders']
+    assert setup['http'].get('/api/billing/email-defaults', headers=setup['h'](setup['clerk'])).status_code == 403

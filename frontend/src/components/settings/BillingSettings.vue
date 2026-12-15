@@ -10,6 +10,7 @@ const jobLabels = ref([])           // [{ job, wording }]
 const clients = ref([])             // [{ client_id, client_name, sheet_name, profile, open, draft }]
 const card = ref([])                // [{ job, size, fee }]
 const cardDirty = ref(false)
+const defaults = ref(null)          // standard wording + placeholders
 
 const BLANK = {
   invoice_enabled: false, invoice_start_date: '', invoice_format: 'pdf', uplift_pct: 0, invoice_recipients: '',
@@ -25,7 +26,8 @@ function fail(e) { error.value = e.response?.data?.error || 'That did not save.'
 async function load() {
   loading.value = true
   try {
-    const [s, p, r] = await Promise.all([api.getBillingSettings(), api.getBillingProfiles(), api.getRateCard()])
+    const [s, p, r, d] = await Promise.all([api.getBillingSettings(), api.getBillingProfiles(), api.getRateCard(), api.getEmailDefaults()])
+    defaults.value = d.data
     settings.value = s.data
     jobLabels.value = Object.entries(s.data.job_labels || {}).map(([job, wording]) => ({ job, wording }))
     clients.value = p.data.map(c => ({ ...c, open: false, draft: { ...BLANK, ...(c.profile || {}) } }))
@@ -42,6 +44,14 @@ async function saveSettings() {
     flash('Saved')
   } catch (e) { fail(e) }
 }
+
+function useStandard(c, kind) {
+  const d = defaults.value?.[kind]
+  if (!d) return
+  if (kind === 'invoice') { c.draft.invoice_subject = d.subject; c.draft.invoice_body = d.body }
+  else { c.draft.pre_inspection_subject = d.subject; c.draft.pre_inspection_body = d.body }
+}
+const tags = kind => (defaults.value?.[kind]?.placeholders || []).map(p => '{' + p + '}').join('  ')
 
 async function saveClient(c) {
   try {
@@ -141,8 +151,12 @@ async function saveCard() {
                 </select>
               </label>
               <label>BCC<input v-model="c.draft.bcc" /></label>
-              <label class="wide">Email subject (optional)<input v-model="c.draft.invoice_subject" placeholder="Invoice Attached – {address}" /></label>
-              <label class="wide">Email message (optional)<textarea v-model="c.draft.invoice_body" rows="3" placeholder="Good morning, please find attached the invoice for {address}."></textarea></label>
+              <label class="wide">Email subject (optional)<input v-model="c.draft.invoice_subject" /></label>
+              <label class="wide">Email message (optional)<textarea v-model="c.draft.invoice_body" rows="8"></textarea></label>
+              <p class="hint wide">
+                Leave blank to use the standard wording. You can use {{ tags('invoice') }}, and **double asterisks** for bold.
+                <button type="button" class="link" @click="useStandard(c, 'invoice')">Fill in the standard wording to edit</button>
+              </p>
             </div>
             <label class="check"><input type="checkbox" v-model="c.draft.credit_note_enabled" /> Include a credit note with each invoice</label>
             <label class="check"><input type="checkbox" v-model="c.draft.save_to_drive" /> Save invoices to Google Drive (when Google is connected)</label>
@@ -154,9 +168,13 @@ async function saveCard() {
               <label class="wide">Pre-inspection email addresses<input v-model="c.draft.pre_inspection_recipients" /></label>
               <label>Days before<input v-model.number="c.draft.pre_inspection_days" type="number" min="0" max="30" /></label>
               <label>Start sending from<input v-model="c.draft.pre_inspection_start_date" type="date" /></label>
-              <p class="hint wide">Set this to the day you stop the old spreadsheet automation for this client, so nobody is emailed twice. Placeholders for wording: {date}, {address}, {reference}, {company}.</p>
+              <p class="hint wide">Set this to the day you stop the old spreadsheet automation for this client, so nobody is emailed twice.</p>
               <label class="wide">Subject (optional)<input v-model="c.draft.pre_inspection_subject" /></label>
-              <label class="wide">Message (optional)<textarea v-model="c.draft.pre_inspection_body" rows="3"></textarea></label>
+              <label class="wide">Message (optional)<textarea v-model="c.draft.pre_inspection_body" rows="9"></textarea></label>
+              <p class="hint wide">
+                Leave blank to use the standard wording. You can use {{ tags('pre_inspection') }}, and **double asterisks** for bold.
+                <button type="button" class="link" @click="useStandard(c, 'pre_inspection')">Fill in the standard wording to edit</button>
+              </p>
             </div>
             <label class="inline">Send from (optional)<input v-model="c.draft.from_override" placeholder="L&M Inventories &lt;info@…&gt;" /></label>
             <div><button class="btn" @click="saveClient(c)">Save {{ c.client_name }}</button></div>
@@ -207,6 +225,7 @@ label.inline { max-width: 360px; margin: 6px 0 var(--space-3); }
 .tags { display: flex; gap: 6px; } .tag { font-size: var(--text-xs); font-weight: 500; padding: 2px 8px; border-radius: 99px; background: var(--bg-page); color: var(--text-muted); }
 .tag.on { background: var(--success-soft); color: var(--success); }
 .cl-body { padding: 0 14px 14px; border-top: 1px solid var(--border-light); }
+.link { background: none; border: none; color: var(--primary); font: inherit; cursor: pointer; padding: 0 0 0 6px; text-decoration: underline; }
 .tablewrap { overflow-x: auto; margin-bottom: var(--space-2); }
 .rates { border-collapse: collapse; font-size: var(--text-sm); }
 .rates th { text-align: left; padding: 6px 8px; font-size: var(--text-xs); color: var(--text-label); white-space: nowrap; }

@@ -92,6 +92,19 @@ def save_settings(changes: dict) -> dict:
     return current
 
 
+# ── Queries ──────────────────────────────────────────────────────────────────
+
+def light(query):
+    """Stop an Inspection query from loading the big text columns (the report JSON and notes).
+
+    Production's inspections table is ~700 MB, nearly all of it report_data. Finance, invoicing and the
+    pre-inspection job read a handful of small fields per job, so pulling whole rows made every Finance
+    page load transfer hundreds of MB and time out."""
+    from sqlalchemy.orm import defer
+    from models import Inspection
+    return query.options(defer(Inspection.report_data), defer(Inspection.notes), defer(Inspection.internal_notes))
+
+
 # ── Money ────────────────────────────────────────────────────────────────────
 
 def money(value) -> Decimal:

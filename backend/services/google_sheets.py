@@ -360,7 +360,8 @@ def _update_ci_enabled(inspection) -> bool:
         return False
 
     from models import Inspection, db
-    source = db.session.get(Inspection, source_id)
+    from sqlalchemy.orm import defer
+    source = db.session.get(Inspection, source_id, options=[defer(Inspection.report_data)])   # only the type is needed
     return bool(source and source.inspection_type == 'check_out')
 
 

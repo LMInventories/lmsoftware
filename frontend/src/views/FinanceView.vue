@@ -96,6 +96,7 @@ async function invoiceAction(row, action) {
       if (!window.confirm(`Email the invoice for ${row.address} to the client now?`)) return
       const res = await api.sendInvoice(row.inspection_id)
       row.invoice_status = res.data.status
+      if (res.data.status === 'sent') row.invoice_sent = true
       say(res.data.status === 'sent' ? 'Invoice sent.' : 'Dry run is on: the email was logged, not sent.')
     }
   } catch (e) {
@@ -131,10 +132,10 @@ async function previewRun() {
 }
 
 function exportCsv() {
-  const head = ['Client', 'Clerk', 'Date', 'Reference', 'Address', 'Job', 'Size', 'Fee', 'Clerk pay', 'Typing', 'Paid', 'Invoice']
+  const head = ['Client', 'Clerk', 'Date', 'Reference', 'Address', 'Job', 'Size', 'Fee', 'Clerk pay', 'Typing', 'Paid', 'Invoice sent']
   const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
   const lines = shown.value.map(r => [r.client, r.clerk, dateText(r.date), r.reference, r.address, r.job, r.size,
-    r.fee ?? '', r.clerk_pay ?? '', r.typing_fee ?? '', r.paid ? 'Yes' : 'No', r.invoice_status || ''].map(esc).join(','))
+    r.fee ?? '', r.clerk_pay ?? '', r.typing_fee ?? '', r.paid ? 'Yes' : 'No', r.invoice_sent ? 'Yes' : 'No'].map(esc).join(','))
   const blob = new Blob(['\uFEFF' + [head.map(esc).join(','), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
@@ -215,11 +216,11 @@ function exportCsv() {
       <table class="fin-table">
         <thead>
           <tr><th>Client</th><th>Clerk</th><th>Date</th><th>Ref</th><th>Address</th><th>Job</th><th>Size</th>
-              <th class="num">Fee</th><th class="num" title="What the clerk is paid under the clerk pay tariff">Clerk pay</th><th class="num">Typing</th><th>Invoice</th><th class="c">Paid</th></tr>
+              <th class="num">Fee</th><th class="num" title="What the clerk is paid under the clerk pay tariff">Clerk pay</th><th class="num">Typing</th><th class="c" title="Tick when the invoice has gone to the client (the sheet's Invoice Generated? column)">Invoice Sent</th><th>Invoice</th><th class="c">Paid</th></tr>
         </thead>
         <tbody>
-          <tr v-if="loading"><td colspan="12" class="fin-empty">Loading…</td></tr>
-          <tr v-else-if="!shown.length"><td colspan="12" class="fin-empty">No jobs match.</td></tr>
+          <tr v-if="loading"><td colspan="13" class="fin-empty">Loading…</td></tr>
+          <tr v-else-if="!shown.length"><td colspan="13" class="fin-empty">No jobs match.</td></tr>
           <tr v-for="r in shown" :key="rowKey(r)" :class="rowClass(r)">
             <td>{{ r.client }}</td>
             <td>{{ r.clerk }}</td>
@@ -241,9 +242,13 @@ function exportCsv() {
             <td class="num">
               <input class="amt" :value="r.typing_fee ?? ''" @change="editAmount(r, 'typing_fee', $event)" inputmode="decimal" />
             </td>
+            <td class="c">
+              <input type="checkbox" :checked="r.invoice_sent" :disabled="savingId === rowKey(r) || r.invoice_status === 'sent'"
+                     :title="r.invoice_status === 'sent' ? 'Sent by InspectPro' : 'Tick once the invoice has been sent'"
+                     :aria-label="`Invoice sent: ${r.address}`" @change="save(r, { invoice_sent: $event.target.checked })" />
+            </td>
             <td class="inv">
               <span v-if="r.invoice_status" :class="['pill', r.invoice_status]">{{ r.invoice_status }}</span>
-              <button v-if="!r.invoice_status && !r.history_id" class="mini" :disabled="busyInvoice === r.inspection_id" @click="invoiceAction(r, 'create')">Create</button>
               <button v-if="r.invoice_status === 'generated'" class="mini" :disabled="busyInvoice === r.inspection_id" @click="invoiceAction(r, 'send')">Send</button>
               <button v-if="r.invoice_status && r.invoice_status !== 'void'" class="mini" @click="download(r)">PDF</button>
             </td>

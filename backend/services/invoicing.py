@@ -81,7 +81,7 @@ def _d(value) -> str:
 
 # ── Files ────────────────────────────────────────────────────────────────────
 
-def _render_pdf(invoice, title: str, number: str, description: str) -> bytes:
+def _render_pdf(invoice, title: str, number: str, description: str, amount=None) -> bytes:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
@@ -90,6 +90,7 @@ def _render_pdf(invoice, title: str, number: str, description: str) -> bytes:
 
     settings = billing.get_settings()
     to = bill_to(invoice)
+    amount = invoice.total if amount is None else amount
     ink, muted, rule = colors.HexColor('#1e293b'), colors.HexColor('#64748b'), colors.HexColor('#cbd5e1')
 
     def style(name, **kw):
@@ -127,8 +128,8 @@ def _render_pdf(invoice, title: str, number: str, description: str) -> bytes:
     rows = [[Paragraph('<b>Description of Works</b>', body), '', Paragraph('<b>Qty</b>', right),
              Paragraph('<b>Unit Price</b>', right), Paragraph('<b>Total</b>', right)],
             [Paragraph(f'<b>{esc(description)}</b>', body), Paragraph(esc(invoice.address), body),
-             Paragraph('1', right), Paragraph(_gbp(invoice.total), right), Paragraph(_gbp(invoice.total), right)],
-            ['', '', '', Paragraph('<b>TOTAL</b>', right), Paragraph(f'<b>{_gbp(invoice.total)}</b>', right)]]
+             Paragraph('1', right), Paragraph(_gbp(amount), right), Paragraph(_gbp(amount), right)],
+            ['', '', '', Paragraph('<b>TOTAL</b>', right), Paragraph(f'<b>{_gbp(amount)}</b>', right)]]
     table = Table(rows, colWidths=[42 * mm, 71 * mm, 12 * mm, 25 * mm, 25 * mm])
     table.setStyle(TableStyle([
         ('LINEBELOW', (0, 0), (-1, 0), 0.8, ink), ('LINEBELOW', (0, 1), (-1, 1), 0.4, rule),
@@ -148,11 +149,17 @@ def render_pdf(invoice) -> bytes:
 
 
 def credit_note_number(invoice) -> str:
-    return f'CR{invoice.number}'
+    return f'{invoice.number}CR'          # the sheet's Credit Note tab: invoice number & "CR"
+
+
+def credit_amount(invoice) -> Decimal:
+    """What the credit note gives back: the uplift only (e.g. 10% on top of the fee), as a negative.
+    Same as the sheet's invoice total x -10/110."""
+    return -(Decimal(str(invoice.total or 0)) - Decimal(str(invoice.net or 0)))
 
 
 def render_credit_note_pdf(invoice) -> bytes:
-    return _render_pdf(invoice, 'Credit Note', credit_note_number(invoice), f'Credit Note for {_label(invoice)}')
+    return _render_pdf(invoice, 'Credit Note', credit_note_number(invoice), f'Credit Note for {_label(invoice)}', credit_amount(invoice))
 
 
 def render_xlsx(invoice) -> bytes:

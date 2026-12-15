@@ -215,3 +215,39 @@ def test_a_history_row_with_no_matching_job_is_never_removed(setup):
     setup['rows'][0]['reference'] = 'RENAMED'
     out = history_import.run(dry=False)
     assert out['duplicates_removed'] == 0 and HistoricalJob.query.filter_by(reference='A1').count() == 1
+
+
+def test_invoice_sent_is_read_from_the_email_column_not_the_generated_one():
+    assert history_import._emailed('Invoice Email Sent') is True
+    assert history_import._emailed('') is False and history_import._emailed(None) is False
+    assert history_import._emailed('FALSE') is False
+
+
+def test_a_wrongly_sent_mark_is_cleared_for_app_jobs_and_history_rows(setup):
+    insp = _job(setup, 'INS-306', '28 Claremont Court', datetime(2026, 12, 1))
+    db.session.add(InspectionBilling(inspection_id=insp.id, invoice_sent=True))      # set earlier from the "generated" column
+    db.session.commit()
+    setup['rows'] += [row(tab='2026', reference='INS-306', date=date(2026, 12, 1), address='28 Claremont Court', invoiced=False),
+                      row(row=3, reference='H1', address='3 Old Street', invoiced=True)]
+    first = history_import.run(dry=False)
+    assert first['reconciled']['invoice_sent'] == 1                                  # the wrong tick on INS-306 is cleared
+    wrong = HistoricalJob.query.filter_by(reference='H1').one()
+    wrong.invoice_sent = False                                                       # a history row recorded the other way round
+    db.session.commit()
+    out = history_import.run(dry=False)
+    assert InspectionBilling.query.filter_by(inspection_id=insp.id).one().invoice_sent is False
+    assert HistoricalJob.query.filter_by(reference='H1').one().invoice_sent is True
+    assert out['history_invoice_sent_corrected'] == 1
+
+
+def test_an_invoice_the_app_itself_emailed_is_never_unmarked_by_the_sheet(setup):
+    from models import Invoice
+    insp = _job(setup, 'INS-400', '9 New Street', datetime(2026, 12, 2))
+    db.session.add(Invoice(inspection_id=insp.id, number='INS-400', status='sent', total=Decimal('120'), net=Decimal('120'),
+                           invoice_date=date(2026, 12, 2)))
+    db.session.add(InspectionBilling(inspection_id=insp.id, invoice_sent=True))
+    db.session.commit()
+    setup['rows'].append(row(tab='2026', reference='INS-400', date=date(2026, 12, 2), address='9 New Street', invoiced=False))
+    out = history_import.run(dry=False)
+    assert out['reconciled']['invoice_sent'] == 0
+    assert InspectionBilling.query.filter_by(inspection_id=insp.id).one().invoice_sent is True

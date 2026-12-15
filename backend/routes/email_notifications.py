@@ -582,6 +582,26 @@ def schedule_clerk_summaries(app):
             inv_hour, inv_minute = 18, 30
         scheduler.add_job(invoice_job, CronTrigger(hour=inv_hour, minute=inv_minute, timezone='Europe/London'))
 
+        # Per-client pre-inspection emails (replaces the Apps Script's sendPreInspectionEmails).
+        # Does nothing for a client until its pre-inspection emails are on and a start date is set.
+        def pre_inspection_job():
+            with app.app_context():
+                try:
+                    from services import pre_inspection
+                    result = pre_inspection.run_daily()
+                    print(f'[pre-inspection] sent {len(result["sent"])}, failed {len(result["failed"])} {result["failed"] or ""}')
+                except Exception as e:
+                    print(f'[pre-inspection] daily run error: {e}')
+
+        try:
+            from services import billing as _b2
+            with app.app_context():
+                _pre = str(_b2.get_settings().get('pre_inspection_run_time') or '08:00').split(':')
+            pre_hour, pre_minute = int(_pre[0]), int(_pre[1]) if len(_pre) > 1 else 0
+        except Exception:
+            pre_hour, pre_minute = 8, 0
+        scheduler.add_job(pre_inspection_job, CronTrigger(hour=pre_hour, minute=pre_minute, timezone='Europe/London'))
+
         # ── Keep-alive ping ───────────────────────────────────────────────────
         # Railway (and similar PaaS platforms) will sleep the container after
         # ~15 minutes of inactivity on lower-tier plans. The first request after

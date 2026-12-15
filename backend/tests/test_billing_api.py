@@ -112,3 +112,61 @@ def test_import_refuses_bad_values_and_empty_requests(setup):
     assert http.post('/api/billing/import-script-defaults', headers=h, json={}).status_code == 400
     bad = {'clients': {'Yellands': {'invoice_recipients': 'nope'}}}
     assert http.post('/api/billing/import-script-defaults', headers=h, json=bad).status_code == 400
+
+
+# ── Finance ledger ───────────────────────────────────────────────────────────
+
+def _job(world, when, kind='check_in', bedrooms=2, ref='LM1', paid=False):
+    from datetime import datetime
+    from models import Inspection, Property
+    prop = Property(client_id=world['client'].id, address=f'{ref} Road', bedrooms=bedrooms)
+    db.session.add(prop)
+    db.session.flush()
+    insp = Inspection(property_id=prop.id, inspection_type=kind, reference_number=ref,
+                      conduct_date=datetime.fromisoformat(when), invoice_paid=paid)
+    db.session.add(insp)
+    db.session.commit()
+    return insp
+
+
+def test_ledger_lists_jobs_with_fees_and_skips_non_billable(setup):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    _job(setup, '2026-03-02', ref='A')
+    _job(setup, '2026-03-05', kind='heads_up', ref='B')
+    _job(setup, '2025-06-01', kind='check_out', bedrooms=1, ref='C')
+    rows = http.get('/api/billing/ledger', headers=h).get_json()
+    assert [r['reference'] for r in rows] == ['A', 'C']
+    assert rows[0]['fee'] == 130 and rows[0]['job'] == 'Inventory & Check In' and rows[0]['fee_source'] == 'rate_card'
+    only_2025 = http.get('/api/billing/ledger?year=2025', headers=h).get_json()
+    assert [r['reference'] for r in only_2025] == ['C']
+
+
+def test_ledger_needs_manager_and_validates_filters(setup):
+    http = setup['http']
+    assert http.get('/api/billing/ledger', headers=setup['headers'](setup['clerk'])).status_code == 403
+    assert http.get('/api/billing/ledger?year=abc', headers=setup['headers'](setup['manager'])).status_code == 400
+
+
+def test_typed_fee_typing_and_paid_are_saved_and_fee_can_revert(setup):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    insp = _job(setup, '2026-03-02', ref='A')
+    res = http.put(f'/api/billing/ledger/{insp.id}', headers=h,
+                   json={'fee': '99.5', 'typing_fee': 10, 'paid': True}).get_json()
+    assert res['fee'] == 99.5 and res['fee_source'] == 'manual' and res['typing_fee'] == 10 and res['paid'] is True
+    back = http.put(f'/api/billing/ledger/{insp.id}', headers=h, json={'fee': ''}).get_json()
+    assert back['fee'] == 130 and back['fee_source'] == 'rate_card'
+    assert http.put(f'/api/billing/ledger/{insp.id}', headers=h, json={'fee': -5}).status_code == 400
+    assert http.put(f'/api/billing/ledger/{insp.id}', headers=h, json={'typing_fee': 'x'}).status_code == 400
+
+
+def test_summary_matches_the_sheet_dashboard_shape(setup):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    _job(setup, '2026-03-02', ref='A', paid=True)
+    _job(setup, '2026-04-02', ref='B')
+    _job(setup, '2025-06-01', kind='check_out', bedrooms=1, ref='C')
+    s = http.get('/api/billing/summary', headers=h).get_json()
+    assert s['years'] == [{'year': '2025', 'jobs': 1, 'earnings': 110.0},
+                          {'year': '2026', 'jobs': 2, 'earnings': 260.0}]
+    assert s['total_earnings'] == 370.0
+    assert s['clients'][0]['jobs'] == 3 and s['clients'][0]['avg_per_month'] == 1.0
+    assert s['owed'] == {'amount': 240.0, 'jobs': 2}      # B and C are past and unpaid

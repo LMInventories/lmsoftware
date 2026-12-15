@@ -272,6 +272,17 @@ const api = {
   getEmailGlobalSettings()             { return http.get('/api/email/settings') },
   saveEmailGlobalSettings(data)        { return http.put('/api/email/settings', data) },
   getClientEmailSettings(clientId)     { return http.get(`/api/email/client/${clientId}/settings`) },
+
+  // Billing / Finance (admin + manager)
+  getBillingSettings()                 { return http.get('/api/billing/settings') },
+  saveBillingSettings(data)            { return http.put('/api/billing/settings', data) },
+  getBillingProfiles()                 { return http.get('/api/billing/profiles') },
+  saveBillingProfile(clientId, data)   { return http.put(`/api/billing/profiles/${clientId}`, data) },
+  getRateCard()                        { return http.get('/api/billing/rate-card') },
+  saveRateCard(lines)                  { return http.put('/api/billing/rate-card', { lines }) },
+  getFinanceLedger(params)             { return http.get('/api/billing/ledger', { params }) },
+  getFinanceSummary()                  { return http.get('/api/billing/summary') },
+  updateFinanceRow(id, data)           { return http.put(`/api/billing/ledger/${id}`, data) },
   saveClientEmailSettings(clientId, prefs) { return http.put(`/api/email/client/${clientId}/settings`, prefs) },
   sendTestEmail(to)                    { return http.post('/api/email/test', { to }) },
   triggerClerkSummaries()              { return http.post('/api/email/clerk-summary/run') },

@@ -7,6 +7,7 @@ import ActionsSettings        from '../components/settings/ActionsSettings.vue'
 import TranscriptionSettings  from '../components/settings/TranscriptionSettings.vue'
 import EmailsSettings         from '../components/settings/EmailsSettings.vue'
 import IntegrationsSettings   from '../components/settings/IntegrationsSettings.vue'
+import BillingSettings        from '../components/settings/BillingSettings.vue'
 import FixedSectionsSettings   from './settings/FixedSectionsSettings.vue'
 import MidtermSectionsSettings from './settings/MidtermSectionsSettings.vue'
 import HeadsUpSectionsSettings from './settings/HeadsUpSectionsSettings.vue'
@@ -25,6 +26,7 @@ const GROUPS = [
   ] },
   { label: 'Communication', tabs: [
     { id: 'emails', label: 'Emails', component: EmailsSettings },
+    { id: 'billing', label: 'Billing & invoices', component: BillingSettings },
     { id: 'integrations', label: 'Integrations', component: IntegrationsSettings },
   ] },
   { label: 'AI', tabs: [

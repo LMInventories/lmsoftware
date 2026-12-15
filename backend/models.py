@@ -932,3 +932,143 @@ class UserUnavailability(db.Model):
             'end_date': self.end_date.isoformat() if self.end_date else None,
             'start_min': self.start_min, 'end_min': self.end_min,
         }
+
+
+# ── Billing: fees, invoices and outbound email log ───────────────────────────
+# Replaces the master spreadsheet's Fee/Typing/Paid columns, the Apps Script's
+# per-client constants and its "sent" flag columns. Nothing client-specific is
+# hard-coded: it all lives in these tables and is edited in the web app.
+
+class ClientBillingProfile(db.Model):
+    """Per-client invoicing and pre-inspection email settings (one row per client)."""
+    __tablename__ = 'client_billing_profiles'
+
+    id        = db.Column(db.Integer, primary_key=True)
+    client_id = db.Column(db.Integer, db.ForeignKey('clients.id', ondelete='CASCADE'),
+                          nullable=False, unique=True, index=True)
+
+    invoice_enabled         = db.Column(db.Boolean, default=False, nullable=False)
+    invoice_format          = db.Column(db.String(10), default='pdf', nullable=False)   # pdf | xlsx | both
+    uplift_pct              = db.Column(db.Numeric(6, 2), default=0, nullable=False)    # e.g. 10 = +10%
+    invoice_recipients      = db.Column(db.Text)      # comma-separated addresses
+    invoice_send_rule       = db.Column(db.String(10), default='same_day', nullable=False)  # same_day | manual
+    invoice_subject         = db.Column(db.String(255))
+    invoice_body            = db.Column(db.Text)
+    credit_note_enabled     = db.Column(db.Boolean, default=False, nullable=False)
+
+    save_to_drive           = db.Column(db.Boolean, default=True, nullable=False)       # used only if Google is connected
+    drive_folder_name       = db.Column(db.String(255))   # blank = "<client>/Invoices"
+
+    pre_inspection_enabled    = db.Column(db.Boolean, default=False, nullable=False)
+    pre_inspection_recipients = db.Column(db.Text)    # often differs from invoice_recipients
+    pre_inspection_days       = db.Column(db.Integer, default=2, nullable=False)
+    pre_inspection_subject    = db.Column(db.String(255))
+    pre_inspection_body       = db.Column(db.Text)
+
+    bcc            = db.Column(db.String(255))
+    from_override  = db.Column(db.String(255))
+    bill_to        = db.Column(db.Text)               # JSON: name, address lines, email
+    rate_card_id   = db.Column(db.Integer, db.ForeignKey('rate_cards.id', ondelete='SET NULL'))
+
+    client = db.relationship('Client', backref=db.backref('billing_profile', uselist=False, cascade='all, delete-orphan'))
+
+    def to_dict(self):
+        return {
+            'client_id':                 self.client_id,
+            'invoice_enabled':           self.invoice_enabled,
+            'invoice_format':            self.invoice_format,
+            'uplift_pct':                float(self.uplift_pct or 0),
+            'invoice_recipients':        self.invoice_recipients or '',
+            'invoice_send_rule':         self.invoice_send_rule,
+            'invoice_subject':           self.invoice_subject,
+            'invoice_body':              self.invoice_body,
+            'credit_note_enabled':       self.credit_note_enabled,
+            'save_to_drive':             self.save_to_drive,
+            'drive_folder_name':         self.drive_folder_name,
+            'pre_inspection_enabled':    self.pre_inspection_enabled,
+            'pre_inspection_recipients': self.pre_inspection_recipients or '',
+            'pre_inspection_days':       self.pre_inspection_days,
+            'pre_inspection_subject':    self.pre_inspection_subject,
+            'pre_inspection_body':       self.pre_inspection_body,
+            'bcc':                       self.bcc,
+            'from_override':             self.from_override,
+            'bill_to':                   json.loads(self.bill_to) if self.bill_to else None,
+            'rate_card_id':              self.rate_card_id,
+        }
+
+
+class RateCard(db.Model):
+    """A fee table. The default card is what the sheet's `data` tab held."""
+    __tablename__ = 'rate_cards'
+
+    id         = db.Column(db.Integer, primary_key=True)
+    name       = db.Column(db.String(100), nullable=False)
+    kind       = db.Column(db.String(10), default='customer', nullable=False)   # customer | clerk
+    is_default = db.Column(db.Boolean, default=False, nullable=False)
+
+    lines = db.relationship('RateCardLine', backref='card', lazy=True, cascade='all, delete-orphan')
+
+
+class RateCardLine(db.Model):
+    __tablename__ = 'rate_card_lines'
+    __table_args__ = (db.UniqueConstraint('rate_card_id', 'job', 'size', name='uq_rate_line'),)
+
+    id           = db.Column(db.Integer, primary_key=True)
+    rate_card_id = db.Column(db.Integer, db.ForeignKey('rate_cards.id', ondelete='CASCADE'), nullable=False, index=True)
+    job          = db.Column(db.String(60), nullable=False)    # job label, e.g. "Inventory & Check In"
+    size         = db.Column(db.String(10), nullable=False)    # "Studio", "0".."8"
+    fee          = db.Column(db.Numeric(10, 2), nullable=False, default=0)
+
+
+class InspectionBilling(db.Model):
+    """Money fields for one job (the sheet's Fee and Typing columns)."""
+    __tablename__ = 'inspection_billing'
+
+    id            = db.Column(db.Integer, primary_key=True)
+    inspection_id = db.Column(db.Integer, db.ForeignKey('inspections.id', ondelete='CASCADE'),
+                              nullable=False, unique=True, index=True)
+    fee           = db.Column(db.Numeric(10, 2))        # null = work it out from the rate card
+    typing_fee    = db.Column(db.Numeric(10, 2))
+    fee_source    = db.Column(db.String(10), default='rate_card', nullable=False)   # rate_card | manual
+    paid_at       = db.Column(db.DateTime)
+
+
+class Invoice(db.Model):
+    __tablename__ = 'invoices'
+
+    id            = db.Column(db.Integer, primary_key=True)
+    inspection_id = db.Column(db.Integer, db.ForeignKey('inspections.id', ondelete='CASCADE'),
+                              nullable=False, unique=True, index=True)
+    client_id     = db.Column(db.Integer, db.ForeignKey('clients.id'), index=True)
+    number        = db.Column(db.String(100), nullable=False)
+    job_label     = db.Column(db.String(100))
+    address       = db.Column(db.Text)
+    net           = db.Column(db.Numeric(10, 2), nullable=False)
+    uplift_pct    = db.Column(db.Numeric(6, 2), default=0, nullable=False)
+    total         = db.Column(db.Numeric(10, 2), nullable=False)
+    invoice_date  = db.Column(db.Date, nullable=False)
+    due_date      = db.Column(db.Date)
+    status        = db.Column(db.String(12), default='generated', nullable=False)  # generated|sent|paid|void
+    file_key      = db.Column(db.String(255))           # stored copy (S3 key) of the PDF
+    xlsx_key      = db.Column(db.String(255))
+    drive_file_id = db.Column(db.String(128))
+    generated_at  = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+    sent_at       = db.Column(db.DateTime)
+
+
+class EmailLog(db.Model):
+    """Every outbound client email, whichever provider sent it. Replaces the X/Y flag columns."""
+    __tablename__ = 'email_log'
+
+    id            = db.Column(db.Integer, primary_key=True)
+    kind          = db.Column(db.String(30), nullable=False, index=True)   # invoice | pre_inspection | report | statement ...
+    inspection_id = db.Column(db.Integer, db.ForeignKey('inspections.id', ondelete='SET NULL'), index=True)
+    invoice_id    = db.Column(db.Integer, db.ForeignKey('invoices.id', ondelete='SET NULL'))
+    to_addrs      = db.Column(db.Text)
+    from_addr     = db.Column(db.String(255))
+    subject       = db.Column(db.String(255))
+    provider      = db.Column(db.String(20))
+    provider_id   = db.Column(db.String(100))
+    status        = db.Column(db.String(12), nullable=False)               # sent | failed | dry_run
+    error         = db.Column(db.Text)
+    created_at    = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), index=True)

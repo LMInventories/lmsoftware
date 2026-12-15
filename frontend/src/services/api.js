@@ -285,6 +285,7 @@ const api = {
   getFinanceLedger(params)             { return http.get('/api/billing/ledger', { params }) },
   getFinanceSummary()                  { return http.get('/api/billing/summary') },
   updateFinanceRow(id, data)           { return http.put(`/api/billing/ledger/${id}`, data) },
+  updateHistoryRow(id, data)           { return http.put(`/api/billing/history/${id}`, data) },
   getClerkTariff()                     { return http.get('/api/billing/tariff') },
   addTariffRule(data)                  { return http.post('/api/billing/tariff', data) },
   updateTariffRule(id, data)           { return http.put(`/api/billing/tariff/${id}`, data) },

@@ -202,3 +202,44 @@ def test_finance_queries_never_load_the_big_inspection_columns(app, world, monke
     for statement in seen:
         select_list = statement.split(' FROM ')[0]
         assert 'report_data' not in select_list and 'internal_notes' not in select_list
+
+
+def test_ledger_and_summary_query_count_does_not_grow_with_the_number_of_jobs(app, world):
+    """A query per job made the Finance page take many seconds against the remote database."""
+    from datetime import datetime
+    from flask_jwt_extended import create_access_token
+    from sqlalchemy import event
+    from models import Inspection, Property, db
+    from routes.billing import billing_bp as bp
+    from services import billing as billing_service
+    app.register_blueprint(bp, url_prefix='/api/billing') if 'billing' not in app.blueprints else None
+    billing_service.seed_defaults()
+    http = app.test_client()
+    h = {'Authorization': f"Bearer {create_access_token(identity=str(world['manager'].id))}"}
+
+    def add(n, tag):
+        for i in range(n):
+            prop = Property(client_id=world['client'].id, address=f'{tag}{i} Road', bedrooms=2)
+            db.session.add(prop)
+            db.session.flush()
+            db.session.add(Inspection(property_id=prop.id, inspection_type='check_out', reference_number=f'{tag}{i}',
+                                      conduct_date=datetime(2026, 6, 1), inspector_id=world['clerk'].id))
+        db.session.commit()
+
+    def queries(url):
+        seen = []
+
+        @event.listens_for(db.engine, 'before_cursor_execute')
+        def grab(conn, cursor, statement, *a):
+            seen.append(statement)
+        try:
+            assert http.get(url, headers=h).status_code == 200
+        finally:
+            event.remove(db.engine, 'before_cursor_execute', grab)
+        return len(seen)
+
+    add(2, 'a')
+    few = (queries('/api/billing/ledger?year=2026'), queries('/api/billing/summary'))
+    add(12, 'b')
+    many = (queries('/api/billing/ledger?year=2026'), queries('/api/billing/summary'))
+    assert many == few

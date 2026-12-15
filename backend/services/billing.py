@@ -158,14 +158,20 @@ def lookup_fee(card, job: str, size: str) -> Optional[Decimal]:
     return None
 
 
-def fee_for_inspection(inspection) -> tuple[Optional[Decimal], str]:
+_UNSET = object()
+
+
+def fee_for_inspection(inspection, *, bills=None, default=_UNSET) -> tuple[Optional[Decimal], str]:
     """(fee, source) for a job: a typed-in fee wins, otherwise the client's card, otherwise the default.
 
-    source is 'manual', 'rate_card' or 'none' (no rate found, so a person must set the fee)."""
+    source is 'manual', 'rate_card' or 'none' (no rate found, so a person must set the fee).
+    Callers working through many jobs pass `bills` ({inspection_id: InspectionBilling}) and `default` (the
+    default card) so each job costs no extra database queries."""
     from models import InspectionBilling, RateCard, db
     from services.google_sheets import _job_for
 
-    stored = InspectionBilling.query.filter_by(inspection_id=inspection.id).first()
+    stored = (bills.get(inspection.id) if bills is not None
+              else InspectionBilling.query.filter_by(inspection_id=inspection.id).first())
     if stored and stored.fee_source == 'manual' and stored.fee is not None:
         return money(stored.fee), 'manual'
 
@@ -178,7 +184,7 @@ def fee_for_inspection(inspection) -> tuple[Optional[Decimal], str]:
     size = size_key(prop.bedrooms if prop else None)
     fee = lookup_fee(card, job, size)
     if fee is None:
-        fee = lookup_fee(default_card(), job, size)
+        fee = lookup_fee(default_card() if default is _UNSET else default, job, size)
     return (fee, 'rate_card') if fee is not None else (None, 'none')
 
 

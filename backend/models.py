@@ -1103,3 +1103,31 @@ class ClerkTariffRule(db.Model):
         return {'id': self.id, 'user_id': self.user_id, 'role': self.role, 'client_id': self.client_id,
                 'job': self.job, 'min_beds': self.min_beds, 'max_beds': self.max_beds,
                 'method': self.method, 'amount': float(self.amount or 0), 'note': self.note}
+
+
+class HistoricalJob(db.Model):
+    """A job from before InspectPro (or never created in it), kept as financial history.
+
+    Imported once from the master spreadsheet's year tabs. It has no inspection or report behind it:
+    it is only the sheet's Client / Clerk / Date / Ref / Address / Job / Size / Fee / Typing / Paid."""
+    __tablename__ = 'historical_jobs'
+
+    id          = db.Column(db.Integer, primary_key=True)
+    source_key  = db.Column(db.String(400), nullable=False, unique=True, index=True)   # what makes a sheet row "the same" on re-import
+    source_tab  = db.Column(db.String(10))
+    source_row  = db.Column(db.Integer)
+    client_id   = db.Column(db.Integer, db.ForeignKey('clients.id', ondelete='SET NULL'), index=True)
+    client_name = db.Column(db.String(255))             # the sheet's wording, kept even when no client matches
+    clerk_id    = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), index=True)
+    clerk_name  = db.Column(db.String(100))
+    job_date    = db.Column(db.Date, index=True)
+    reference   = db.Column(db.String(100))
+    address     = db.Column(db.Text)
+    job         = db.Column(db.String(100))             # the invoice wording this maps to, e.g. "Check Out"
+    job_text    = db.Column(db.String(100))             # exactly what the sheet said
+    size        = db.Column(db.String(10))              # "Studio", "1", "2" ...
+    fee         = db.Column(db.Numeric(10, 2))          # null = work it out from the rate card
+    typing_fee  = db.Column(db.Numeric(10, 2))
+    paid        = db.Column(db.Boolean, default=False, nullable=False)
+    paid_at     = db.Column(db.DateTime)
+    imported_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))

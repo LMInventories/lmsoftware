@@ -324,15 +324,20 @@ def _ledger_query(year=None, client_id=None):
         from datetime import datetime
         day = db.func.coalesce(Inspection.conduct_date, Inspection.scheduled_date)
         q = q.filter(day >= datetime(year, 1, 1), day < datetime(year + 1, 1, 1))
+    # load the people and places in bulk: a query per job made the Finance page take many seconds
+    from sqlalchemy.orm import selectinload
+    from models import Client
+    q = q.options(selectinload(Inspection.property).selectinload(Property.client).selectinload(Client.billing_profile),
+                  selectinload(Inspection.inspector))
     return billing.light(q)
 
 
-def _ledger_row(insp, bills, invoices, rules=()) -> dict:
+def _ledger_row(insp, bills, invoices, rules=(), default=billing._UNSET) -> dict:
     from services.google_sheets import _job_for
     from services import clerk_pay
     prop = insp.property
     client = prop.client if prop else None
-    fee, source = billing.fee_for_inspection(insp)
+    fee, source = billing.fee_for_inspection(insp, bills=bills, default=default)
     bill = bills.get(insp.id)
     when = insp.conduct_date or insp.scheduled_date
     invoice = invoices.get(insp.id)
@@ -359,6 +364,44 @@ def _ledger_row(insp, bills, invoices, rules=()) -> dict:
     }
 
 
+def _history_rows(year=None, client_id=None, rules=()) -> list:
+    """Ledger rows for jobs from before InspectPro (imported from the sheet), shaped like _ledger_row's."""
+    from datetime import date
+    from models import HistoricalJob, User
+    from services import clerk_pay
+    q = HistoricalJob.query
+    if client_id:
+        q = q.filter(HistoricalJob.client_id == client_id)
+    if year:
+        q = q.filter(HistoricalJob.job_date >= date(year, 1, 1), HistoricalJob.job_date < date(year + 1, 1, 1))
+    jobs = q.all()
+    if not jobs:
+        return []
+    users = {u.id: u for u in User.query.filter(User.id.in_({j.clerk_id for j in jobs if j.clerk_id})).all()} if any(j.clerk_id for j in jobs) else {}
+    card = billing.default_card()
+    rows = []
+    for h in jobs:
+        size = h.size or ''
+        job = h.job or ''
+        fee, source = h.fee, 'sheet'
+        if fee is None:
+            fee = billing.lookup_fee(card, job, size)
+            source = 'rate_card' if fee is not None else 'none'
+        beds = 0 if size.lower() == 'studio' else (int(size) if size.isdigit() else None)
+        pay = clerk_pay.clerk_pay(rules, users.get(h.clerk_id), h.client_id, job, beds, fee)
+        rows.append({
+            'inspection_id': None, 'history_id': h.id, 'source': 'history',
+            'client': h.client_name or '', 'clerk': (h.clerk_name or '').split(' ')[0],
+            'date': h.job_date.isoformat() if h.job_date else None, 'reference': h.reference or '',
+            'address': h.address or '', 'job': job, 'size': size,
+            'fee': float(fee) if fee is not None else None, 'fee_source': source,
+            'clerk_pay': float(pay) if pay is not None else None, 'clerk_id': h.clerk_id,
+            'typing_fee': float(h.typing_fee) if h.typing_fee is not None else None,
+            'paid': bool(h.paid), 'invoice_status': None, 'cancelled': job == 'Cancellation',
+        })
+    return rows
+
+
 @billing_bp.route('/ledger', methods=['GET'])
 @jwt_required()
 @require_admin_or_manager
@@ -376,11 +419,13 @@ def ledger():
     bills = {b.inspection_id: b for b in InspectionBilling.query.all()}
     invoices = {i.inspection_id: i for i in Invoice.query.all()}
     rules = _rules()
-    rows = [_ledger_row(i, bills, invoices, rules) for i in inspections]
+    default = billing.default_card()
+    rows = [_ledger_row(i, bills, invoices, rules, default) for i in inspections]
+    rows += _history_rows(year, client_id, rules)
     if request.args.get('paid') in ('0', '1'):
         want = request.args['paid'] == '1'
         rows = [r for r in rows if r['paid'] == want]
-    rows.sort(key=lambda r: (r['date'] or '', r['inspection_id']), reverse=True)
+    rows.sort(key=lambda r: (r['date'] or '', r['inspection_id'] or 0, r.get('history_id') or 0), reverse=True)
     return jsonify(rows)
 
 
@@ -401,8 +446,9 @@ def summary():
     owed, owed_jobs = 0.0, 0
     per_clerk = {}
     rules = _rules()
-    for insp in inspections:
-        row = _ledger_row(insp, bills, invoices, rules)
+    default = billing.default_card()
+    all_rows = [_ledger_row(insp, bills, invoices, rules, default) for insp in inspections] + _history_rows(rules=rules)
+    for row in all_rows:
         if not row['date']:
             continue
         fee = row['fee'] or 0.0
@@ -488,6 +534,50 @@ def update_ledger_row(inspection_id):
 
     from models import Invoice
     return jsonify(_ledger_row(insp, {insp.id: bill}, {i.inspection_id: i for i in Invoice.query.filter_by(inspection_id=insp.id)}, _rules()))
+
+
+@billing_bp.route('/history/<int:history_id>', methods=['PUT'])
+@jwt_required()
+@require_admin_or_manager
+def update_history_row(history_id):
+    """Edit an imported (pre-InspectPro) job's fee, typing fee or paid mark. A fee of null/"" uses the rate card."""
+    from datetime import datetime, timezone
+    from models import HistoricalJob
+    billing.seed_defaults()
+    job = db.get_or_404(HistoricalJob, history_id)
+    data = request.get_json() or {}
+    try:
+        for key in ('fee', 'typing_fee'):
+            if key in data:
+                if data[key] in (None, ''):
+                    setattr(job, key, None)
+                else:
+                    value = Decimal(str(data[key]))
+                    if value < 0:
+                        raise ValueError(f'{key} cannot be negative')
+                    setattr(job, key, billing.money(value))
+    except (InvalidOperation, ValueError) as exc:
+        db.session.rollback()
+        return jsonify({'error': str(exc) if isinstance(exc, ValueError) and 'negative' in str(exc) else 'amounts must be numbers'}), 400
+    if 'paid' in data:
+        job.paid = bool(data['paid'])
+        job.paid_at = datetime.now(timezone.utc) if job.paid else None
+    db.session.commit()
+    return jsonify([r for r in _history_rows(rules=_rules()) if r['history_id'] == job.id][0])
+
+
+@billing_bp.route('/history/import', methods=['POST'])
+@jwt_required()
+@require_admin_or_manager
+def import_history():
+    """Read the master spreadsheet's year tabs and store jobs InspectPro doesn't have as history.
+
+    ?dry=1 reads and reports only. Safe to run again: rows already imported, and jobs InspectPro already
+    has, are never duplicated."""
+    from services import history_import
+    billing.seed_defaults()
+    result = history_import.run(dry=request.args.get('dry') == '1')
+    return jsonify(result), (502 if result.get('error') else 200)
 
 
 # ── Clerk tariff ─────────────────────────────────────────────────────────────

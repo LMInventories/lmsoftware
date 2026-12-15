@@ -243,3 +243,29 @@ def test_ledger_and_summary_query_count_does_not_grow_with_the_number_of_jobs(ap
     add(12, 'b')
     many = (queries('/api/billing/ledger?year=2026'), queries('/api/billing/summary'))
     assert many == few
+
+
+def test_a_job_can_be_taken_out_of_finance_as_a_test(app, world):
+    from datetime import datetime
+    from flask_jwt_extended import create_access_token
+    from models import Inspection, Property, db
+    from routes.billing import billing_bp as bp
+    from services import billing as billing_service
+    if 'billing' not in app.blueprints:
+        app.register_blueprint(bp, url_prefix='/api/billing')
+    billing_service.seed_defaults()
+    prop = Property(client_id=world['client'].id, address='1 Test Road', bedrooms=1)
+    db.session.add(prop)
+    db.session.flush()
+    insp = Inspection(property_id=prop.id, inspection_type='check_in', reference_number='INS-T',
+                      conduct_date=datetime(2026, 6, 1), created_at=datetime(2026, 6, 1), inspector_id=world['clerk'].id)
+    db.session.add(insp)
+    db.session.commit()
+    http = app.test_client()
+    h = {'Authorization': f"Bearer {create_access_token(identity=str(world['manager'].id))}"}
+    assert len(http.get('/api/billing/ledger', headers=h).get_json()) == 1
+    assert http.put(f'/api/billing/ledger/{insp.id}', json={'excluded': True}, headers=h).status_code == 200
+    assert http.get('/api/billing/ledger', headers=h).get_json() == []
+    assert http.get('/api/billing/summary', headers=h).get_json()['years'] == []
+    http.put(f'/api/billing/ledger/{insp.id}', json={'excluded': False}, headers=h)
+    assert len(http.get('/api/billing/ledger', headers=h).get_json()) == 1

@@ -322,6 +322,11 @@ def _setup_database():
         _alter_column("client_billing_profiles.invoice_orientation",
                       "ALTER TABLE client_billing_profiles ADD COLUMN invoice_orientation VARCHAR(10)")
 
+    # inspection_billing.excluded — test jobs the user has taken out of Finance
+    if not column_exists('inspection_billing', 'excluded'):
+        _alter_column("inspection_billing.excluded",
+                      f"ALTER TABLE inspection_billing ADD COLUMN excluded BOOLEAN NOT NULL DEFAULT {'FALSE' if db.engine.dialect.name == 'postgresql' else '0'}")
+
     # client_billing_profiles.pre_inspection_start_date — go-live date for app-sent pre-inspection emails
     if not column_exists('client_billing_profiles', 'pre_inspection_start_date'):
         _alter_column("client_billing_profiles.pre_inspection_start_date",

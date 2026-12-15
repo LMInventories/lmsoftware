@@ -3,10 +3,13 @@ import { ref, computed, onMounted, watch } from 'vue'
 import api from '../services/api'
 
 const thisYear = new Date().getFullYear()
-const year = ref(thisYear)
-const clientFilter = ref('')
-const paidFilter = ref('')          // '' | '0' | '1'
-const search = ref('')
+// The filters are remembered in this browser, so a refresh (or coming back tomorrow) shows the same view.
+const FILTER_KEY = 'finance.filters'
+const saved = (() => { try { return JSON.parse(localStorage.getItem(FILTER_KEY) || '{}') } catch { return {} } })()
+const year = ref(Number.isInteger(saved.year) ? saved.year : thisYear)
+const clientFilter = ref(typeof saved.client === 'string' ? saved.client : '')
+const paidFilter = ref(['', '0', '1'].includes(saved.paid) ? saved.paid : '')          // '' | '0' | '1'
+const search = ref(typeof saved.search === 'string' ? saved.search : '')
 
 const rows = ref([])
 const summary = ref(null)
@@ -29,6 +32,7 @@ async function load() {
     const [ledger, sum] = await Promise.all([api.getFinanceLedger(params), api.getFinanceSummary()])
     rows.value = ledger.data
     summary.value = sum.data
+    if (clientFilter.value && !ledger.data.some(r => r.client === clientFilter.value)) clientFilter.value = ''   // remembered client has no jobs in this view
   } catch (e) {
     error.value = e.response?.data?.error || 'Could not load the finance data.'
   } finally {
@@ -37,6 +41,11 @@ async function load() {
 }
 onMounted(load)
 watch([year, paidFilter], load)
+watch([year, clientFilter, paidFilter, search], () => {
+  try {
+    localStorage.setItem(FILTER_KEY, JSON.stringify({ year: year.value, client: clientFilter.value, paid: paidFilter.value, search: search.value }))
+  } catch { /* storage full or blocked: the filters just won't be remembered */ }
+})
 
 const years = computed(() => {
   const found = (summary.value?.years || []).map(y => Number(y.year))

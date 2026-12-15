@@ -189,6 +189,7 @@ def create_app():
         ('routes.dropbox_integration', 'dropbox_bp',      '/api/dropbox'),
         ('routes.slack_integration',   'slack_bp',        '/api/slack'),
         ('routes.zapier',          'zapier_bp',           '/api/zapier'),
+        ('routes.billing',         'billing_bp',          '/api/billing'),
         ('routes.telegram_integration', 'telegram_bp',    '/api/telegram'),
         ('routes.telegram_pdf_import',  'telegram_pdf_bp', '/api/telegram-import'),
         ('learning.review',        'learning_review_bp',  '/api/learning'),

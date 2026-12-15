@@ -12,6 +12,7 @@ Admin/manager endpoints for everything the Apps Script used to hard-code:
 from __future__ import annotations
 
 import json
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, request, jsonify
@@ -97,6 +98,16 @@ def _clean_profile(data: dict):
         if key in data:
             out[key] = bool(data[key])
 
+    if 'invoice_start_date' in data:
+        raw = data['invoice_start_date']
+        if raw in (None, ''):
+            out['invoice_start_date'] = None
+        else:
+            try:
+                out['invoice_start_date'] = date.fromisoformat(str(raw)[:10])
+            except ValueError:
+                return None, 'invoice_start_date must be a date (YYYY-MM-DD)'
+
     if 'invoice_format' in data:
         if data['invoice_format'] not in _FORMATS:
             return None, f'invoice_format must be one of {", ".join(_FORMATS)}'
@@ -168,6 +179,9 @@ def put_profile(client_id):
     if profile.invoice_enabled and not mailer.split_addresses(profile.invoice_recipients):
         db.session.rollback()
         return jsonify({'error': 'Add at least one invoice recipient before turning invoicing on'}), 400
+    if profile.invoice_enabled and profile.invoice_start_date is None:
+        db.session.rollback()
+        return jsonify({'error': 'Set the date invoicing starts. Jobs before it are never invoiced from InspectPro.'}), 400
     if profile.pre_inspection_enabled and not mailer.split_addresses(profile.pre_inspection_recipients):
         db.session.rollback()
         return jsonify({'error': 'Add at least one pre-inspection recipient before turning those emails on'}), 400
@@ -563,3 +577,104 @@ def delete_tariff_rule(rule_id):
     db.session.delete(rule)
     db.session.commit()
     return jsonify({'deleted': True})
+
+
+# ── Invoices ─────────────────────────────────────────────────────────────────
+
+def _invoice_for(inspection_id):
+    from models import Invoice
+    return Invoice.query.filter_by(inspection_id=inspection_id).first()
+
+
+def _invoice_dict(invoice) -> dict:
+    return {'id': invoice.id, 'inspection_id': invoice.inspection_id, 'number': invoice.number,
+            'status': invoice.status, 'total': float(invoice.total),
+            'invoice_date': invoice.invoice_date.isoformat(), 'due_date': invoice.due_date.isoformat() if invoice.due_date else None,
+            'sent_at': invoice.sent_at.isoformat() if invoice.sent_at else None,
+            'saved_to_drive': bool(invoice.drive_file_id)}
+
+
+@billing_bp.route('/invoices/<int:inspection_id>', methods=['GET'])
+@jwt_required()
+@require_admin_or_manager
+def get_invoice(inspection_id):
+    invoice = _invoice_for(inspection_id)
+    return jsonify(_invoice_dict(invoice) if invoice else None)
+
+
+@billing_bp.route('/invoices/<int:inspection_id>/generate', methods=['POST'])
+@jwt_required()
+@require_admin_or_manager
+def generate_invoice_now(inspection_id):
+    """Create (or return) this job's invoice. Works for any client, switched on or not."""
+    from models import Inspection
+    from services import invoicing
+    billing.seed_defaults()
+    insp = db.get_or_404(Inspection, inspection_id)
+    invoice, warnings, error = invoicing.generate_invoice(insp)
+    if error:
+        return jsonify({'error': error}), 400
+    return jsonify({**_invoice_dict(invoice), 'warnings': warnings})
+
+
+@billing_bp.route('/invoices/<int:inspection_id>/send', methods=['POST'])
+@jwt_required()
+@require_admin_or_manager
+def send_invoice_now(inspection_id):
+    from services import invoicing
+    invoice = _invoice_for(inspection_id)
+    if invoice is None:
+        return jsonify({'error': 'Generate the invoice first.'}), 400
+    if invoice.status == 'void':
+        return jsonify({'error': 'This invoice is void.'}), 400
+    ok, err = invoicing.send_invoice(invoice)
+    if not ok:
+        return jsonify({'error': err}), 400
+    return jsonify(_invoice_dict(invoice))
+
+
+@billing_bp.route('/invoices/<int:inspection_id>/file', methods=['GET'])
+@jwt_required()
+@require_admin_or_manager
+def download_invoice(inspection_id):
+    """?kind=pdf (default) | xlsx | credit. Drawn from the saved invoice, so it always matches what was sent."""
+    from flask import Response
+    from services import invoicing
+    invoice = _invoice_for(inspection_id)
+    if invoice is None:
+        return jsonify({'error': 'No invoice for this job yet.'}), 404
+    kind = request.args.get('kind', 'pdf')
+    if kind == 'xlsx':
+        data, mime = invoicing.render_xlsx(invoice), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    elif kind == 'credit':
+        data, mime = invoicing.render_credit_note_pdf(invoice), 'application/pdf'
+    elif kind == 'pdf':
+        data, mime = invoicing.render_pdf(invoice), 'application/pdf'
+    else:
+        return jsonify({'error': 'kind must be pdf, xlsx or credit'}), 400
+    name = invoicing.file_name(kind, invoice).encode('ascii', 'replace').decode().replace('"', '')
+    return Response(data, mimetype=mime, headers={'Content-Disposition': f'attachment; filename="{name}"'})
+
+
+@billing_bp.route('/invoices/<int:inspection_id>/mark', methods=['POST'])
+@jwt_required()
+@require_admin_or_manager
+def mark_invoice(inspection_id):
+    """Set an invoice's status by hand: {"status": "sent" | "void"} (e.g. one sent outside the app)."""
+    invoice = _invoice_for(inspection_id)
+    status = (request.get_json() or {}).get('status')
+    if invoice is None or status not in ('sent', 'void'):
+        return jsonify({'error': 'Needs an existing invoice and a status of sent or void.'}), 400
+    invoice.status = status
+    db.session.commit()
+    return jsonify(_invoice_dict(invoice))
+
+
+@billing_bp.route('/invoices/run', methods=['POST'])
+@jwt_required()
+@require_admin_or_manager
+def run_invoices():
+    """Run the daily invoice job now. ?dry=1 only lists what it would do and changes nothing."""
+    from services import invoicing
+    billing.seed_defaults()
+    return jsonify(invoicing.run_daily(dry=request.args.get('dry') == '1'))

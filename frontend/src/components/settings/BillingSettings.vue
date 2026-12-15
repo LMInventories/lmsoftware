@@ -12,7 +12,7 @@ const card = ref([])                // [{ job, size, fee }]
 const cardDirty = ref(false)
 
 const BLANK = {
-  invoice_enabled: false, invoice_format: 'pdf', uplift_pct: 0, invoice_recipients: '',
+  invoice_enabled: false, invoice_start_date: '', invoice_format: 'pdf', uplift_pct: 0, invoice_recipients: '',
   invoice_send_rule: 'same_day', credit_note_enabled: false, save_to_drive: true, drive_folder_name: '',
   pre_inspection_enabled: false, pre_inspection_recipients: '', pre_inspection_days: 2,
   bcc: '', from_override: '', invoice_subject: '', invoice_body: '',
@@ -84,13 +84,16 @@ async function saveCard() {
         <h2>Invoice details</h2>
         <p class="hint">These appear on every invoice.</p>
         <div class="grid">
+          <label>Company name on invoices and emails<input v-model="settings.company_name" placeholder="L&amp;M Inventories" /></label>
           <label>Payable to<input v-model="settings.payee_name" /></label>
           <label>Account number<input v-model="settings.account_number" inputmode="numeric" autocomplete="off" /></label>
           <label>Sort code<input v-model="settings.sort_code" autocomplete="off" /></label>
           <label>Invoice email<input v-model="settings.invoice_email" type="email" /></label>
           <label>Website<input v-model="settings.invoice_website" /></label>
-          <label>First due date (days after the job)<input v-model.number="settings.due_days_first" type="number" min="0" max="365" /></label>
-          <label>Final due date (days after the job)<input v-model.number="settings.due_days_final" type="number" min="0" max="365" /></label>
+          <label>Invoice date (days after the job)<input v-model.number="settings.due_days_first" type="number" min="0" max="365" /></label>
+          <label>Due date (days after the job)<input v-model.number="settings.due_days_final" type="number" min="0" max="365" /></label>
+          <label>Copy invoice emails to (BCC)<input v-model="settings.default_bcc" type="email" /></label>
+          <label>Daily invoice run at<input v-model="settings.invoice_run_time" placeholder="18:30" /></label>
         </div>
 
         <h3>Job wording on invoices</h3>
@@ -118,8 +121,12 @@ async function saveCard() {
           </button>
           <div v-if="c.open" class="cl-body">
             <h3>Invoices</h3>
-            <label class="check"><input type="checkbox" v-model="c.draft.invoice_enabled" /> Send invoices to this client from InspectPro</label>
+            <label class="check"><input type="checkbox" v-model="c.draft.invoice_enabled" /> Create and send invoices to this client from InspectPro</label>
             <div class="grid">
+              <label>Start invoicing from
+                <input v-model="c.draft.invoice_start_date" type="date" />
+              </label>
+              <p class="hint wide">Only jobs on or after this date are invoiced here. Set it to the day you stop the old spreadsheet automation for this client, so nothing is sent twice.</p>
               <label class="wide">Invoice email addresses<input v-model="c.draft.invoice_recipients" placeholder="accounts@example.com, other@example.com" /></label>
               <label>File type
                 <select v-model="c.draft.invoice_format">

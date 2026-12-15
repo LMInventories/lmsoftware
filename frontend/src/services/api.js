@@ -287,6 +287,13 @@ const api = {
   addTariffRule(data)                  { return http.post('/api/billing/tariff', data) },
   updateTariffRule(id, data)           { return http.put(`/api/billing/tariff/${id}`, data) },
   deleteTariffRule(id)                 { return http.delete(`/api/billing/tariff/${id}`) },
+  generateInvoice(inspectionId)        { return http.post(`/api/billing/invoices/${inspectionId}/generate`) },
+  sendInvoice(inspectionId)            { return http.post(`/api/billing/invoices/${inspectionId}/send`) },
+  markInvoice(inspectionId, status)    { return http.post(`/api/billing/invoices/${inspectionId}/mark`, { status }) },
+  downloadInvoice(inspectionId, kind = 'pdf') {
+    return http.get(`/api/billing/invoices/${inspectionId}/file`, { params: { kind }, responseType: 'blob' })
+  },
+  runInvoices(dry = true)              { return http.post('/api/billing/invoices/run', null, { params: dry ? { dry: 1 } : {} }) },
   saveClientEmailSettings(clientId, prefs) { return http.put(`/api/email/client/${clientId}/settings`, prefs) },
   sendTestEmail(to)                    { return http.post('/api/email/test', { to }) },
   triggerClerkSummaries()              { return http.post('/api/email/clerk-summary/run') },

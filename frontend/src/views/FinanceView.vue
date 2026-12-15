@@ -13,6 +13,8 @@ const summary = ref(null)
 const loading = ref(true)
 const error = ref('')
 const savingId = ref(null)
+const busyInvoice = ref(null)
+const notice = ref('')
 
 const money = n => (n == null ? '—' : '£' + Number(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 const dateText = iso => iso ? new Date(iso + 'T00:00:00').toLocaleDateString('en-GB') : '—'
@@ -78,6 +80,53 @@ const editAmount = (row, field, event) => {
   save(row, { [field]: raw })
 }
 
+function say(text) { notice.value = text; setTimeout(() => { if (notice.value === text) notice.value = '' }, 8000) }
+
+async function invoiceAction(row, action) {
+  busyInvoice.value = row.inspection_id
+  error.value = ''
+  try {
+    if (action === 'create') {
+      const res = await api.generateInvoice(row.inspection_id)
+      row.invoice_status = res.data.status
+      if (res.data.warnings?.length) say(res.data.warnings.join(' '))
+    } else if (action === 'send') {
+      if (!window.confirm(`Email the invoice for ${row.address} to the client now?`)) return
+      const res = await api.sendInvoice(row.inspection_id)
+      row.invoice_status = res.data.status
+      say(res.data.status === 'sent' ? 'Invoice sent.' : 'Dry run is on: the email was logged, not sent.')
+    }
+  } catch (e) {
+    error.value = e.response?.data?.error || 'That invoice action failed.'
+  } finally {
+    busyInvoice.value = null
+  }
+}
+
+async function download(row, kind = 'pdf') {
+  try {
+    const res = await api.downloadInvoice(row.inspection_id, kind)
+    const match = /filename="([^"]+)"/.exec(res.headers['content-disposition'] || '')
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(res.data)
+    a.download = match ? match[1] : `invoice-${row.reference}.${kind === 'xlsx' ? 'xlsx' : 'pdf'}`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  } catch (e) {
+    error.value = 'Could not download that invoice.'
+  }
+}
+
+async function previewRun() {
+  try {
+    const { data } = await api.runInvoices(true)
+    say(`Next invoice run would create ${data.generated.length} and send ${data.sent.length} invoice(s).` +
+        (data.failed.length ? ` ${data.failed.length} would fail.` : ''))
+  } catch (e) {
+    error.value = e.response?.data?.error || 'Could not preview the invoice run.'
+  }
+}
+
 function exportCsv() {
   const head = ['Client', 'Clerk', 'Date', 'Reference', 'Address', 'Job', 'Size', 'Fee', 'Clerk pay', 'Typing', 'Paid', 'Invoice']
   const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
@@ -97,11 +146,13 @@ function exportCsv() {
     <div class="fin-head">
       <h1>Finance</h1>
       <div class="fin-actions">
+        <button class="fin-btn" @click="previewRun" title="Lists what the daily invoice run would do. Nothing is created or sent.">Preview invoice run</button>
         <button class="fin-btn" @click="exportCsv" :disabled="!shown.length">Export CSV</button>
       </div>
     </div>
 
     <div v-if="error" class="fin-error" role="alert">{{ error }}</div>
+    <div v-if="notice" class="fin-notice" role="status">{{ notice }}</div>
 
     <div v-if="summary" class="fin-cards">
       <div class="fin-card">
@@ -184,7 +235,12 @@ function exportCsv() {
             <td class="num">
               <input class="amt" :value="r.typing_fee ?? ''" @change="editAmount(r, 'typing_fee', $event)" inputmode="decimal" />
             </td>
-            <td>{{ r.invoice_status || '—' }}</td>
+            <td class="inv">
+              <span v-if="r.invoice_status" :class="['pill', r.invoice_status]">{{ r.invoice_status }}</span>
+              <button v-if="!r.invoice_status" class="mini" :disabled="busyInvoice === r.inspection_id" @click="invoiceAction(r, 'create')">Create</button>
+              <button v-if="r.invoice_status === 'generated'" class="mini" :disabled="busyInvoice === r.inspection_id" @click="invoiceAction(r, 'send')">Send</button>
+              <button v-if="r.invoice_status && r.invoice_status !== 'void'" class="mini" @click="download(r)">PDF</button>
+            </td>
             <td class="c">
               <input type="checkbox" :checked="r.paid" :disabled="savingId === r.inspection_id"
                      :aria-label="`Paid: ${r.address}`" @change="save(r, { paid: $event.target.checked })" />
@@ -205,6 +261,14 @@ function exportCsv() {
 .fin-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-4); }
 .fin-head h1 { font-size: 21px; font-weight: 700; color: var(--text); margin: 0; }
 .fin-btn { padding: 8px 14px; border: 1px solid var(--border-input); border-radius: var(--radius-sm); background: #fff; font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.fin-actions { display: flex; gap: 8px; }
+.fin-notice { background: var(--primary-soft); color: var(--primary); padding: 10px 14px; border-radius: var(--radius-sm); margin-bottom: var(--space-3); font-size: var(--text-sm); }
+.inv { white-space: nowrap; }
+.pill { font-size: var(--text-xs); padding: 2px 8px; border-radius: 99px; background: var(--bg-page); color: var(--text-muted); margin-right: 4px; }
+.pill.sent { background: var(--success-soft); color: var(--success); }
+.pill.generated { background: var(--warning-soft); color: #b45309; }
+.mini { padding: 2px 8px; margin-right: 3px; border: 1px solid var(--border-input); border-radius: var(--radius-sm); background: #fff; font: inherit; font-size: var(--text-xs); cursor: pointer; }
+.mini:disabled { opacity: .5; }
 .fin-btn:disabled { opacity: .5; cursor: default; }
 .fin-error { background: var(--danger-soft); color: var(--danger); padding: 10px 14px; border-radius: var(--radius-sm); margin-bottom: var(--space-3); font-size: var(--text-sm); }
 

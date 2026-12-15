@@ -32,7 +32,7 @@ def test_manager_edits_recipients_uplift_format_and_drive(setup):
     http, h = setup['http'], setup['headers'](setup['manager'])
     cid = setup['client'].id
     res = http.put(f'/api/billing/profiles/{cid}', headers=h, json={
-        'invoice_enabled': True, 'invoice_recipients': 'a@x.com; b@x.com, a@x.com',
+        'invoice_enabled': True, 'invoice_start_date': '2026-12-01', 'invoice_recipients': 'a@x.com; b@x.com, a@x.com',
         'pre_inspection_recipients': 'lettings@x.com', 'uplift_pct': '20',
         'invoice_format': 'xlsx', 'save_to_drive': False})
     body = res.get_json()
@@ -56,6 +56,7 @@ def test_cannot_turn_invoicing_on_without_a_recipient(setup):
     http, h = setup['http'], setup['headers'](setup['manager'])
     cid = setup['client'].id
     assert http.put(f'/api/billing/profiles/{cid}', headers=h, json={'invoice_enabled': True}).status_code == 400
+    assert http.put(f'/api/billing/profiles/{cid}', headers=h, json={'invoice_enabled': True, 'invoice_recipients': 'a@x.com'}).status_code == 400   # no start date
     assert http.get(f'/api/billing/profiles/{cid}', headers=h).get_json()['invoice_enabled'] is False
 
 

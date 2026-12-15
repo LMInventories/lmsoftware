@@ -59,7 +59,18 @@ def _rss_mb():
     return 0
 
 
+SPIKE_LOG_MB = int(os.environ.get('MEMORY_SPIKE_LOG_MB', '200'))
+
+
+def pre_request(worker, req):
+    worker._rss_before = _rss_mb()
+
+
 def post_request(worker, req, environ, resp):
+    # Name the request behind a big memory jump (path only: never log query strings, they can hold personal data)
+    grew = _rss_mb() - getattr(worker, '_rss_before', 0)
+    if grew > SPIKE_LOG_MB:
+        worker.log.warning('MEMORY SPIKE +%.0fMB (now %.0fMB) by %s %s', grew, _rss_mb(), req.method, req.path)
     try:
         import ctypes
         ctypes.CDLL('libc.so.6').malloc_trim(0)  # hand freed arenas back to the OS

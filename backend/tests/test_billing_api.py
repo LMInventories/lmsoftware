@@ -124,7 +124,7 @@ def _job(world, when, kind='check_in', bedrooms=2, ref='LM1', paid=False):
     db.session.add(prop)
     db.session.flush()
     insp = Inspection(property_id=prop.id, inspection_type=kind, reference_number=ref,
-                      conduct_date=datetime.fromisoformat(when), invoice_paid=paid)
+                      conduct_date=datetime.fromisoformat(when), created_at=datetime.fromisoformat(when), invoice_paid=paid)
     db.session.add(insp)
     db.session.commit()
     return insp
@@ -223,7 +223,7 @@ def test_ledger_and_summary_query_count_does_not_grow_with_the_number_of_jobs(ap
             db.session.add(prop)
             db.session.flush()
             db.session.add(Inspection(property_id=prop.id, inspection_type='check_out', reference_number=f'{tag}{i}',
-                                      conduct_date=datetime(2026, 6, 1), inspector_id=world['clerk'].id))
+                                      conduct_date=datetime(2026, 6, 1), created_at=datetime(2026, 6, 1), inspector_id=world['clerk'].id))
         db.session.commit()
 
     def queries(url):

@@ -54,7 +54,7 @@ def due_jobs(today: Optional[date] = None) -> list:
                 .all())
         for insp in jobs:
             when = (insp.conduct_date or insp.scheduled_date)
-            if when is None or when.date() != target or already_sent(insp.id):
+            if when is None or when.date() != target or billing.is_backdated(insp) or already_sent(insp.id):
                 continue
             out.append((insp, profile))
     return out

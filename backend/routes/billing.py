@@ -415,7 +415,7 @@ def ledger():
         return jsonify({'error': 'year and client_id must be numbers'}), 400
 
     billing.seed_defaults()
-    inspections = _ledger_query(year, client_id).all()
+    inspections = [i for i in _ledger_query(year, client_id).all() if not billing.is_backdated(i)]
     bills = {b.inspection_id: b for b in InspectionBilling.query.all()}
     invoices = {i.inspection_id: i for i in Invoice.query.all()}
     rules = _rules()
@@ -437,7 +437,7 @@ def summary():
     from collections import defaultdict
     from models import InspectionBilling, Invoice
     billing.seed_defaults()
-    inspections = _ledger_query().all()
+    inspections = [i for i in _ledger_query().all() if not billing.is_backdated(i)]
     bills = {b.inspection_id: b for b in InspectionBilling.query.all()}
     invoices = {i.inspection_id: i for i in Invoice.query.all()}
 

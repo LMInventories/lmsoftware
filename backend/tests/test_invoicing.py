@@ -38,7 +38,7 @@ def job(world, when='2026-12-10', ref='LM100', bedrooms=2, kind='check_in', addr
     db.session.add(prop)
     db.session.flush()
     insp = Inspection(property_id=prop.id, inspection_type=kind, reference_number=ref,
-                      conduct_date=datetime.fromisoformat(when), inspector_id=world['clerk'].id)
+                      conduct_date=datetime.fromisoformat(when), created_at=datetime.fromisoformat(when), inspector_id=world['clerk'].id)
     db.session.add(insp)
     db.session.commit()
     return insp

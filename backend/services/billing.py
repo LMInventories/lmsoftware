@@ -158,6 +158,20 @@ def lookup_fee(card, job: str, size: str) -> Optional[Decimal]:
     return None
 
 
+BACKDATE_DAYS = 45
+
+
+def is_backdated(inspection) -> bool:
+    """True for a digitised old record: conducted long before it was created in InspectPro (or flagged as a PDF import).
+
+    These are reference copies of past reports, not jobs we bill, so Finance, invoicing and pre-inspection ignore them."""
+    if getattr(inspection, 'pdf_import', False):
+        return True
+    done = inspection.conduct_date
+    made = inspection.created_at
+    return bool(done and made and done < made - timedelta(days=BACKDATE_DAYS))
+
+
 _UNSET = object()
 
 

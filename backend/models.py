@@ -1072,3 +1072,28 @@ class EmailLog(db.Model):
     status        = db.Column(db.String(12), nullable=False)               # sent | failed | dry_run
     error         = db.Column(db.Text)
     created_at    = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+
+
+class ClerkTariffRule(db.Model):
+    """How much a clerk is paid for a job. Blank scope fields mean "any".
+
+    Applies to whoever did the job (clerk, manager or admin). The most specific matching
+    rule wins (person > role > client > job type > bedrooms); see services/clerk_pay.py."""
+    __tablename__ = 'clerk_tariff_rules'
+
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), index=True)
+    role       = db.Column(db.String(20))
+    client_id  = db.Column(db.Integer, db.ForeignKey('clients.id', ondelete='CASCADE'))
+    job        = db.Column(db.String(60))
+    min_beds   = db.Column(db.Integer)
+    max_beds   = db.Column(db.Integer)
+    method     = db.Column(db.String(10), nullable=False)    # fixed | percent | fee_minus
+    amount     = db.Column(db.Numeric(10, 2), nullable=False, default=0)
+    note       = db.Column(db.String(255))
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+
+    def to_dict(self):
+        return {'id': self.id, 'user_id': self.user_id, 'role': self.role, 'client_id': self.client_id,
+                'job': self.job, 'min_beds': self.min_beds, 'max_beds': self.max_beds,
+                'method': self.method, 'amount': float(self.amount or 0), 'note': self.note}

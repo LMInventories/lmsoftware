@@ -161,6 +161,7 @@ const pdfImportJobs = usePdfImportJobs()
           <router-link to="/inspections" class="nav-item">Inspections</router-link>
           <router-link to="/properties"  class="nav-item">Properties</router-link>
           <router-link to="/clients"     class="nav-item" v-if="authStore.isAdmin || authStore.isManager">Clients</router-link>
+          <router-link to="/finance"     class="nav-item" v-if="authStore.isAdmin || authStore.isManager">Finance</router-link>
           <router-link to="/users"       class="nav-item" v-if="authStore.isAdmin || authStore.isManager">Users</router-link>
         </template>
 
@@ -225,6 +226,7 @@ const pdfImportJobs = usePdfImportJobs()
         <router-link to="/inspections" class="flyout-item" @click="closeFlyout">Inspections</router-link>
         <router-link to="/properties"  class="flyout-item" @click="closeFlyout">Properties</router-link>
         <router-link to="/clients"     class="flyout-item" v-if="authStore.isAdmin || authStore.isManager" @click="closeFlyout">Clients</router-link>
+        <router-link to="/finance"     class="flyout-item" v-if="authStore.isAdmin || authStore.isManager" @click="closeFlyout">Finance</router-link>
         <router-link to="/users"       class="flyout-item" v-if="authStore.isAdmin || authStore.isManager" @click="closeFlyout">Users</router-link>
       </div>
     </Transition>

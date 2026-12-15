@@ -1,0 +1,204 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import api from '../../services/api'
+
+const loading = ref(true)
+const error = ref('')
+const msg = ref('')
+const settings = ref({})
+const jobLabels = ref([])           // [{ job, wording }]
+const clients = ref([])             // [{ client_id, client_name, sheet_name, profile, open, draft }]
+const card = ref([])                // [{ job, size, fee }]
+const cardDirty = ref(false)
+
+const BLANK = {
+  invoice_enabled: false, invoice_format: 'pdf', uplift_pct: 0, invoice_recipients: '',
+  invoice_send_rule: 'same_day', credit_note_enabled: false, save_to_drive: true, drive_folder_name: '',
+  pre_inspection_enabled: false, pre_inspection_recipients: '', pre_inspection_days: 2,
+  bcc: '', from_override: '', invoice_subject: '', invoice_body: '',
+  pre_inspection_subject: '', pre_inspection_body: '',
+}
+
+function flash(text) { msg.value = text; setTimeout(() => { if (msg.value === text) msg.value = '' }, 3000) }
+function fail(e) { error.value = e.response?.data?.error || 'That did not save.'; setTimeout(() => (error.value = ''), 6000) }
+
+async function load() {
+  loading.value = true
+  try {
+    const [s, p, r] = await Promise.all([api.getBillingSettings(), api.getBillingProfiles(), api.getRateCard()])
+    settings.value = s.data
+    jobLabels.value = Object.entries(s.data.job_labels || {}).map(([job, wording]) => ({ job, wording }))
+    clients.value = p.data.map(c => ({ ...c, open: false, draft: { ...BLANK, ...(c.profile || {}) } }))
+    card.value = r.data.lines
+  } catch (e) { fail(e) } finally { loading.value = false }
+}
+onMounted(load)
+
+async function saveSettings() {
+  try {
+    const job_labels = Object.fromEntries(jobLabels.value.filter(l => l.job).map(l => [l.job, l.wording]))
+    const res = await api.saveBillingSettings({ ...settings.value, job_labels })
+    settings.value = res.data
+    flash('Saved')
+  } catch (e) { fail(e) }
+}
+
+async function saveClient(c) {
+  try {
+    const { client_id, bill_to, rate_card_id, ...fields } = c.draft
+    const res = await api.saveBillingProfile(c.client_id, fields)
+    c.profile = res.data
+    c.draft = { ...BLANK, ...res.data }
+    flash(`${c.client_name} saved`)
+  } catch (e) { fail(e) }
+}
+
+const jobs = computed(() => [...new Set(card.value.map(l => l.job))])
+const sizes = ['Studio', '1', '2', '3', '4', '5', '6', '7', '8']
+function feeAt(job, size) { return card.value.find(l => l.job === job && l.size === size) }
+function setFee(job, size, raw) {
+  const fee = raw === '' ? null : Number(raw)
+  const line = feeAt(job, size)
+  if (fee == null || Number.isNaN(fee)) { if (line) card.value = card.value.filter(l => l !== line) }
+  else if (line) line.fee = fee
+  else card.value.push({ job, size, fee })
+  cardDirty.value = true
+}
+async function saveCard() {
+  try {
+    await api.saveRateCard(card.value.filter(l => l.size !== '0'))
+    const r = await api.getRateCard(); card.value = r.data.lines; cardDirty.value = false
+    flash('Rates saved')
+  } catch (e) { fail(e) }
+}
+</script>
+
+<template>
+  <div class="bs">
+    <div v-if="msg" class="bs-msg ok" role="status">{{ msg }}</div>
+    <div v-if="error" class="bs-msg bad" role="alert">{{ error }}</div>
+    <p v-if="loading">Loading…</p>
+
+    <template v-else>
+      <section class="bs-sec">
+        <h2>Invoice details</h2>
+        <p class="hint">These appear on every invoice.</p>
+        <div class="grid">
+          <label>Payable to<input v-model="settings.payee_name" /></label>
+          <label>Account number<input v-model="settings.account_number" inputmode="numeric" autocomplete="off" /></label>
+          <label>Sort code<input v-model="settings.sort_code" autocomplete="off" /></label>
+          <label>Invoice email<input v-model="settings.invoice_email" type="email" /></label>
+          <label>Website<input v-model="settings.invoice_website" /></label>
+          <label>First due date (days after the job)<input v-model.number="settings.due_days_first" type="number" min="0" max="365" /></label>
+          <label>Final due date (days after the job)<input v-model.number="settings.due_days_final" type="number" min="0" max="365" /></label>
+        </div>
+
+        <h3>Job wording on invoices</h3>
+        <div class="grid">
+          <label v-for="l in jobLabels" :key="l.job">{{ l.job }}<input v-model="l.wording" /></label>
+        </div>
+
+        <label class="check dry">
+          <input type="checkbox" v-model="settings.email_dry_run" />
+          <span><b>Dry run</b>: record invoice and pre-inspection emails in the log but do not send them (use while testing).</span>
+        </label>
+        <button class="btn" @click="saveSettings">Save details</button>
+      </section>
+
+      <section class="bs-sec">
+        <h2>Clients</h2>
+        <p class="hint">Who receives what, per client. Invoice and pre-inspection addresses are separate. Separate several addresses with commas.</p>
+        <div v-for="c in clients" :key="c.client_id" class="cl">
+          <button class="cl-head" @click="c.open = !c.open" :aria-expanded="c.open">
+            <span>{{ c.client_name }}</span>
+            <span class="tags">
+              <span :class="['tag', c.profile?.invoice_enabled && 'on']">Invoices {{ c.profile?.invoice_enabled ? 'on' : 'off' }}</span>
+              <span :class="['tag', c.profile?.pre_inspection_enabled && 'on']">Pre-inspection {{ c.profile?.pre_inspection_enabled ? 'on' : 'off' }}</span>
+            </span>
+          </button>
+          <div v-if="c.open" class="cl-body">
+            <h3>Invoices</h3>
+            <label class="check"><input type="checkbox" v-model="c.draft.invoice_enabled" /> Send invoices to this client from InspectPro</label>
+            <div class="grid">
+              <label class="wide">Invoice email addresses<input v-model="c.draft.invoice_recipients" placeholder="accounts@example.com, other@example.com" /></label>
+              <label>File type
+                <select v-model="c.draft.invoice_format">
+                  <option value="pdf">PDF</option><option value="xlsx">Excel (xlsx)</option><option value="both">PDF and Excel</option>
+                </select>
+              </label>
+              <label>Uplift %<input v-model.number="c.draft.uplift_pct" type="number" min="0" max="100" step="0.5" /></label>
+              <label>Send
+                <select v-model="c.draft.invoice_send_rule">
+                  <option value="same_day">On the day of the job</option><option value="manual">Only when I send it</option>
+                </select>
+              </label>
+              <label>BCC<input v-model="c.draft.bcc" /></label>
+              <label class="wide">Email subject (optional)<input v-model="c.draft.invoice_subject" placeholder="Invoice Attached – {address}" /></label>
+              <label class="wide">Email message (optional)<textarea v-model="c.draft.invoice_body" rows="3" placeholder="Good morning, please find attached the invoice for {address}."></textarea></label>
+            </div>
+            <label class="check"><input type="checkbox" v-model="c.draft.credit_note_enabled" /> Include a credit note with each invoice</label>
+            <label class="check"><input type="checkbox" v-model="c.draft.save_to_drive" /> Save invoices to Google Drive (when Google is connected)</label>
+            <label v-if="c.draft.save_to_drive" class="inline">Drive folder<input v-model="c.draft.drive_folder_name" placeholder="Invoices" /></label>
+
+            <h3>Pre-inspection emails</h3>
+            <label class="check"><input type="checkbox" v-model="c.draft.pre_inspection_enabled" /> Send a confirmation email before each inspection</label>
+            <div class="grid">
+              <label class="wide">Pre-inspection email addresses<input v-model="c.draft.pre_inspection_recipients" /></label>
+              <label>Days before<input v-model.number="c.draft.pre_inspection_days" type="number" min="0" max="30" /></label>
+              <label class="wide">Subject (optional)<input v-model="c.draft.pre_inspection_subject" /></label>
+              <label class="wide">Message (optional)<textarea v-model="c.draft.pre_inspection_body" rows="3"></textarea></label>
+            </div>
+            <label class="inline">Send from (optional)<input v-model="c.draft.from_override" placeholder="L&M Inventories &lt;info@…&gt;" /></label>
+            <div><button class="btn" @click="saveClient(c)">Save {{ c.client_name }}</button></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="bs-sec">
+        <h2>Standard rates</h2>
+        <p class="hint">The fee per job and number of bedrooms. A blank cell means no rate, so the fee must be typed in on the Finance page.</p>
+        <div class="tablewrap">
+          <table class="rates">
+            <thead><tr><th>Job</th><th v-for="s in sizes" :key="s">{{ s === 'Studio' ? 'Studio' : s + ' bed' }}</th></tr></thead>
+            <tbody>
+              <tr v-for="j in jobs" :key="j">
+                <th>{{ j }}</th>
+                <td v-for="s in sizes" :key="s">
+                  <input :value="feeAt(j, s)?.fee ?? ''" @input="setFee(j, s, $event.target.value)" inputmode="decimal" :aria-label="`${j}, ${s}`" />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <button class="btn" :disabled="!cardDirty" @click="saveCard">Save rates</button>
+      </section>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.bs-sec { margin-bottom: var(--space-6); }
+h2 { font-size: var(--text-lg); font-weight: 700; margin: 0 0 4px; color: var(--text); }
+h3 { font-size: var(--text-base); font-weight: 600; margin: var(--space-4) 0 var(--space-2); color: var(--text); }
+.hint { color: var(--text-muted); font-size: var(--text-sm); margin: 0 0 var(--space-3); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
+.grid .wide { grid-column: 1 / -1; }
+label { display: flex; flex-direction: column; gap: 3px; font-size: var(--text-xs); font-weight: 600; color: var(--text-label); }
+input:not([type=checkbox]), select, textarea { padding: 7px 9px; border: 1px solid var(--border-input); border-radius: var(--radius-sm); font: inherit; font-size: var(--text-sm); background: #fff; }
+label.check { flex-direction: row; align-items: flex-start; gap: 8px; font-size: var(--text-sm); font-weight: 400; margin: 6px 0; color: var(--text); }
+label.inline { max-width: 360px; margin: 6px 0 var(--space-3); }
+.dry { background: var(--warning-soft); padding: 10px 12px; border-radius: var(--radius-sm); margin: var(--space-3) 0; }
+.btn { padding: 8px 16px; border: none; border-radius: var(--radius-sm); background: var(--primary); color: #fff; font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; margin-top: var(--space-2); }
+.btn:hover { background: var(--primary-hover); } .btn:disabled { opacity: .5; cursor: default; }
+.bs-msg { padding: 8px 12px; border-radius: var(--radius-sm); margin-bottom: var(--space-3); font-size: var(--text-sm); }
+.bs-msg.ok { background: var(--success-soft); color: var(--success); } .bs-msg.bad { background: var(--danger-soft); color: var(--danger); }
+.cl { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: var(--space-2); background: #fff; }
+.cl-head { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: none; border: none; font: inherit; font-weight: 600; cursor: pointer; color: var(--text); }
+.tags { display: flex; gap: 6px; } .tag { font-size: var(--text-xs); font-weight: 500; padding: 2px 8px; border-radius: 99px; background: var(--bg-page); color: var(--text-muted); }
+.tag.on { background: var(--success-soft); color: var(--success); }
+.cl-body { padding: 0 14px 14px; border-top: 1px solid var(--border-light); }
+.tablewrap { overflow-x: auto; margin-bottom: var(--space-2); }
+.rates { border-collapse: collapse; font-size: var(--text-sm); }
+.rates th { text-align: left; padding: 6px 8px; font-size: var(--text-xs); color: var(--text-label); white-space: nowrap; }
+.rates td { padding: 2px; } .rates td input { width: 64px; text-align: right; }
+</style>

@@ -60,6 +60,12 @@ const router = createRouter({
           component: () => import('../views/InspectionReportView.vue')
         },
         {
+          path: 'finance',
+          name: 'Finance',
+          meta: { roles: ['manager', 'admin'] },
+          component: () => import('../views/FinanceView.vue')
+        },
+        {
           path: 'users',
           name: 'Users',
           component: () => import('../views/UsersView.vue')

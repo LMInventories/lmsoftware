@@ -191,3 +191,10 @@ def test_jobs_still_to_happen_are_listed_but_not_counted_as_earnings(setup):
     assert len(setup['http'].get('/api/billing/ledger', headers=h).get_json()) == 2
     years = setup['http'].get('/api/billing/summary', headers=h).get_json()['years']
     assert [(y['year'], y['jobs']) for y in years] == [('2025', 1)]
+
+
+def test_address_with_a_postcode_added_is_still_the_same_place(setup):
+    _job(setup, 'INS-12', 'Flat 1 Brook House, 418a Hale End Road', datetime(2026, 4, 18))
+    setup['rows'].append(row(tab='2026', reference='LM00072', date=date(2026, 4, 18), address='Flat 1 Brook House, 418a Hale End Road, E4 9PB'))
+    assert history_import.run(dry=True)['matched_inspectpro_jobs'] == 1
+    assert history_import._same_place('1 high st', '10 high st') is False

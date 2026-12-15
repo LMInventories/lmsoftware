@@ -27,7 +27,7 @@ def sample_invoice(client, profile, today: Optional[date] = None):
     invoice_date, due_date = billing.invoice_dates(today, settings)
     return Invoice(
         id=0, inspection_id=0, client_id=client.id, number='TEST0001',
-        job_label=billing.job_label('Inventory CI', settings), address=SAMPLE_ADDRESS,
+        job_label=billing.job_label('Inventory & Check In', settings), address=SAMPLE_ADDRESS,
         net=SAMPLE_FEE, uplift_pct=uplift, total=billing.with_uplift(SAMPLE_FEE, uplift),
         invoice_date=invoice_date, due_date=due_date, status='generated')
 

@@ -112,6 +112,14 @@ def _norm_ref(text) -> str:
     return re.sub(r'\s+', '', str(text or '')).lower()
 
 
+def _same_place(a: str, b: str) -> bool:
+    """Two normalised addresses are the same place when one is the other plus a town or postcode on the end."""
+    if not a or not b:
+        return False
+    short, long_ = sorted((a, b), key=len)
+    return len(short) >= 8 and (long_ == short or long_.startswith(short + ' '))
+
+
 def _norm_address(text) -> str:
     return re.sub(r'[^a-z0-9]+', ' ', str(text or '').lower()).strip()
 
@@ -150,7 +158,7 @@ def plan(rows: list) -> dict:
                  by_addr.get((_norm_address(r['address']), r['job'], r['date']), []),
                  [i for i in by_ref.get(ref, []) if abs(((i.conduct_date or i.scheduled_date).date() - r['date']).days) <= 7] if ref else [],
                  # same place on the same day under a different reference (the sheet and the app disagree on the ref)
-                 [i for (a, _j, d), group in by_addr.items() if a and a == _norm_address(r['address']) and d == r['date'] for i in group]]
+                 [i for (a, _j, d), group in by_addr.items() if d == r['date'] and _same_place(a, _norm_address(r['address'])) for i in group]]
         for pool in pools:
             free = [i for i in pool if i.id not in used]
             if len(free) == 1 or (free and r['job'] and any(_job_for(i.inspection_type, i) == r['job'] for i in free)):

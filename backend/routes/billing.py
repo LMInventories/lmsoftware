@@ -277,8 +277,6 @@ _NOT_BILLABLE_TYPES = ('heads_up',)
 
 def _rules():
     from models import ClerkTariffRule
-    from services import clerk_pay
-    clerk_pay.seed_default_rule()
     return ClerkTariffRule.query.all()
 
 
@@ -519,7 +517,6 @@ def _clean_rule(data: dict):
 def get_tariff():
     from models import ClerkTariffRule, User
     from services import clerk_pay
-    clerk_pay.seed_default_rule()
     people = User.query.filter(User.role.in_(('admin', 'manager', 'clerk')), User.is_ai.is_(False)).order_by(User.name).all()
     return jsonify({
         'rules':   [r.to_dict() for r in ClerkTariffRule.query.order_by(ClerkTariffRule.id).all()],

@@ -81,23 +81,33 @@ def _job(world, when, who, bedrooms=2, kind='check_in', paid=False, ref='X'):
     return insp
 
 
-def test_default_reproduces_the_sheets_money_owed(setup):
-    """The sheet: owed = sum of past unpaid fees - £5 a job; "Fees owed" = £5 a job."""
+def test_no_rules_means_no_pay_until_rates_are_set(setup):
     http, h = setup['http'], setup['h'](setup['manager'])
-    for i, when in enumerate(['2026-01-05', '2026-01-06', '2026-01-07']):
-        _job(setup, when, setup['clerk'], bedrooms=2, ref=f'U{i}')           # 3 x £130 unpaid
-    _job(setup, '2026-01-08', setup['clerk'], paid=True, ref='P')              # paid: not owed
+    _job(setup, '2026-01-05', setup['clerk'], ref='A')
+    assert http.get('/api/billing/tariff', headers=h).get_json()['rules'] == []
     s = http.get('/api/billing/summary', headers=h).get_json()
     sam = next(c for c in s['clerks'] if c['clerk'] == 'Sam')
-    assert sam['owed'] == 3 * 130 - 3 * 5 and sam['jobs'] == 3
-    assert s['office_fees_owed'] == 15
+    assert sam['owed'] == 0 and sam['no_rate'] == 1
+    assert http.get('/api/billing/ledger', headers=h).get_json()[0]['clerk_pay'] is None
+
+
+def test_blanket_rate_sets_owed_and_office_share(setup):
+    http, h = setup['http'], setup['h'](setup['manager'])
+    for i in range(3):
+        _job(setup, f'2026-01-0{5 + i}', setup['clerk'], ref=f'U{i}')           # 3 x £130 unpaid
+    _job(setup, '2026-01-09', setup['clerk'], paid=True, ref='P')                # paid: not owed
+    http.post('/api/billing/tariff', headers=h, json={'method': 'percent', 'amount': 50})
+    s = http.get('/api/billing/summary', headers=h).get_json()
+    sam = next(c for c in s['clerks'] if c['clerk'] == 'Sam')
+    assert sam['owed'] == 3 * 65 and sam['jobs'] == 3 and sam['no_rate'] == 0
+    assert s['office_fees_owed'] == 3 * 65
 
 
 def test_individual_and_blanket_schemes_change_the_owed_total(setup):
     http, h = setup['http'], setup['h'](setup['manager'])
     _job(setup, '2026-01-05', setup['clerk'], ref='A')                          # £130 check in, 2 bed
     _job(setup, '2026-01-06', setup['manager'], ref='B')
-    http.get('/api/billing/tariff', headers=h)                                  # creates the default blanket rule
+    http.post('/api/billing/tariff', headers=h, json={'method': 'fee_minus', 'amount': 5})   # blanket rule
     http.post('/api/billing/tariff', headers=h, json={'user_id': setup['clerk'].id, 'method': 'fixed', 'amount': 65,
                                                        'job': 'Inventory & Check In', 'min_beds': 2, 'max_beds': 2})
     s = http.get('/api/billing/summary', headers=h).get_json()
@@ -113,7 +123,7 @@ def test_tariff_endpoints_are_staff_only_and_validated(setup):
     assert http.get('/api/billing/tariff', headers=ch).status_code == 403
     assert http.post('/api/billing/tariff', headers=ch, json={'method': 'fixed', 'amount': 1}).status_code == 403
     listing = http.get('/api/billing/tariff', headers=mh).get_json()
-    assert len(listing['rules']) == 1 and listing['rules'][0]['method'] == 'fee_minus'
+    assert listing['rules'] == [] and listing['methods']
     assert {p['role'] for p in listing['people']} == {'manager', 'clerk'}
     for bad in [{'method': 'bonus', 'amount': 1}, {'method': 'percent', 'amount': 150}, {'method': 'fixed', 'amount': -1},
                 {'method': 'fixed', 'amount': 'x'}, {'method': 'fixed', 'amount': 1, 'role': 'wizard'},

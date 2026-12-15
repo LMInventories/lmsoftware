@@ -251,3 +251,11 @@ def test_an_invoice_the_app_itself_emailed_is_never_unmarked_by_the_sheet(setup)
     out = history_import.run(dry=False)
     assert out['reconciled']['invoice_sent'] == 0
     assert InspectionBilling.query.filter_by(inspection_id=insp.id).one().invoice_sent is True
+
+
+def test_addresses_that_differ_by_an_inserted_town_are_the_same_place():
+    a = history_import._norm_address('Flat 1 Brook House, 418a Hale End Road, E4 9PB')
+    b = history_import._norm_address('Flat 1 Brook House, 418a Hale End Road, London, E4 9PB')
+    assert history_import._same_place(a, b)
+    assert not history_import._same_place(history_import._norm_address('Flat 1 Brook House, 418a Hale End Road, E4 9PB'),
+                                          history_import._norm_address('Flat 2 Brook House, 418a Hale End Road, E4 9PB'))

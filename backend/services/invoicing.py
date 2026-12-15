@@ -285,7 +285,7 @@ def generate_invoice(inspection):
     if existing is not None:
         return None, [], 'This invoice was voided. Delete the void record before invoicing again.'
 
-    if getattr(inspection, 'pdf_import', False) or inspection.inspection_type == 'heads_up':
+    if billing.is_backdated(inspection) or inspection.inspection_type == 'heads_up':
         return None, [], 'This job is not billable.'
     reference = (inspection.reference_number or '').strip()
     if not reference:
@@ -411,7 +411,7 @@ def due_actions(today: Optional[date] = None) -> list:
                         Inspection.inspection_type != 'heads_up').all())
         for insp in jobs:
             when = _job_date(insp)
-            if when is None or when < profile.invoice_start_date or not (insp.reference_number or '').strip():
+            if when is None or when < profile.invoice_start_date or not (insp.reference_number or '').strip() or billing.is_backdated(insp):
                 continue
             invoice = Invoice.query.filter_by(inspection_id=insp.id).first()
             if invoice is None:

@@ -63,7 +63,7 @@ def test_jobs_inspectpro_already_has_are_not_duplicated_but_money_is_brought_acr
     db.session.add(prop)
     db.session.flush()
     insp = Inspection(property_id=prop.id, inspection_type='check_out', reference_number='N1',
-                      conduct_date=datetime(2026, 6, 1), inspector_id=setup['clerk'].id)
+                      conduct_date=datetime(2026, 6, 1), created_at=datetime(2026, 6, 1), inspector_id=setup['clerk'].id)
     db.session.add(insp)
     db.session.commit()
     # one row matched by App ID, one by address + job + date; the sheet says paid, typing 4.50 and a special fee
@@ -114,3 +114,50 @@ def test_import_endpoint_is_staff_only_and_reports_sheet_errors(setup, monkeypat
     monkeypatch.setattr(history_import, 'read_sheet', lambda: (None, 'Google is not connected'))
     out = setup['http'].post('/api/billing/history/import', headers=setup['h'](setup['manager']))
     assert out.status_code == 502 and out.get_json()['error'] == 'Google is not connected'
+
+
+def _job(setup, ref, address, when, kind='check_in', created=None):
+    prop = Property(client_id=setup['client'].id, address=address, bedrooms=2)
+    db.session.add(prop)
+    db.session.flush()
+    insp = Inspection(property_id=prop.id, inspection_type=kind, reference_number=ref, conduct_date=when,
+                      created_at=created or when, inspector_id=setup['clerk'].id)
+    db.session.add(insp)
+    db.session.commit()
+    return insp
+
+
+def test_backdated_records_are_not_finance_jobs_and_never_absorb_a_sheet_row(setup):
+    old = _job(setup, 'INS-9', '5 Old Lane', datetime(2024, 7, 31), created=datetime(2026, 7, 15))
+    ok = _job(setup, 'INS-10', '6 New Lane', datetime(2026, 7, 14), created=datetime(2026, 7, 15))
+    assert billing.is_backdated(old) and not billing.is_backdated(ok)
+    h = setup['h'](setup['manager'])
+    refs = [r['reference'] for r in setup['http'].get('/api/billing/ledger', headers=h).get_json()]
+    assert refs == ['INS-10']
+    years = [y['year'] for y in setup['http'].get('/api/billing/summary', headers=h).get_json()['years']]
+    assert years == ['2026']
+
+
+def test_rows_without_an_app_id_are_matched_by_reference_and_date_whatever_the_address_says(setup):
+    insp = _job(setup, '11561', '40 Sunderland Pt, E16', datetime(2026, 5, 2), kind='check_out')
+    setup['rows'].append(row(tab='2026', reference='11561', date=date(2026, 5, 2), address='40 Sunderland Point, 1 Hull Place, London, E16 2SN',
+                             job='Check Out', job_text='Check Out', paid=True, fee=Decimal('120')))
+    out = history_import.run(dry=False)
+    assert out['new_history_jobs'] == 0 and out['matched_inspectpro_jobs'] == 1 and out['reconciled']['paid'] == 1
+    assert db.session.get(Inspection, insp.id).invoice_paid is True
+
+
+def test_a_job_is_claimed_by_one_row_only_and_a_few_days_drift_is_tolerated(setup):
+    _job(setup, '13871', '25 Thomas Frye Court', datetime(2026, 7, 11))
+    setup['rows'] += [row(tab='2026', reference='13871', date=date(2026, 7, 7), address='x', paid=True),
+                      row(tab='2026', row=3, reference='13871', date=date(2026, 7, 8), address='y', paid=True)]
+    out = history_import.run(dry=False)
+    assert out['matched_inspectpro_jobs'] == 1 and out['new_history_jobs'] == 1
+
+
+def test_earlier_wrong_history_copies_of_real_jobs_are_removed_on_the_next_run(setup):
+    setup['rows'].append(row(tab='2026', reference='11553', date=date(2026, 5, 1), address='27 Felixstowe Court', paid=True))
+    assert history_import.run(dry=False)['new_history_jobs'] == 1          # InspectPro has no such job yet: kept as history
+    _job(setup, '11553', '27 Felixstowe Ct', datetime(2026, 5, 1))         # ...now it does (e.g. the match was missed before)
+    out = history_import.run(dry=False)
+    assert out['duplicates_removed'] == 1 and HistoricalJob.query.count() == 0 and out['reconciled']['paid'] == 1

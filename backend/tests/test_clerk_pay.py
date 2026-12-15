@@ -75,7 +75,7 @@ def _job(world, when, who, bedrooms=2, kind='check_in', paid=False, ref='X'):
     db.session.add(prop)
     db.session.flush()
     insp = Inspection(property_id=prop.id, inspection_type=kind, reference_number=ref, inspector_id=who.id,
-                      conduct_date=datetime.fromisoformat(when), invoice_paid=paid)
+                      conduct_date=datetime.fromisoformat(when), created_at=datetime.fromisoformat(when), invoice_paid=paid)
     db.session.add(insp)
     db.session.commit()
     return insp

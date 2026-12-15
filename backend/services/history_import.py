@@ -107,6 +107,10 @@ def read_sheet() -> tuple[Optional[list], Optional[str]]:
         return None, str(exc)
 
 
+def _norm_ref(text) -> str:
+    return re.sub(r'\s+', '', str(text or '')).lower()
+
+
 def _norm_address(text) -> str:
     return re.sub(r'[^a-z0-9]+', ' ', str(text or '').lower()).strip()
 
@@ -118,15 +122,37 @@ def plan(rows: list) -> dict:
     from services.google_sheets import _job_for
 
     from sqlalchemy.orm import selectinload
-    inspections = billing.light(Inspection.query.join(Property, Inspection.property_id == Property.id)
-                                .options(selectinload(Inspection.property).selectinload(Property.client))
-                                .filter(Inspection.inspection_type != 'heads_up')).all()
+    from sqlalchemy.orm import selectinload
+    inspections = [i for i in billing.light(Inspection.query.join(Property, Inspection.property_id == Property.id)
+                                            .options(selectinload(Inspection.property).selectinload(Property.client))
+                                            .filter(Inspection.inspection_type != 'heads_up')).all()
+                   if not billing.is_backdated(i)]
     by_id = {i.id: i for i in inspections}
-    by_fallback = {}
+    by_ref_date, by_addr, by_ref = {}, {}, {}
     for i in inspections:
         when = i.conduct_date or i.scheduled_date
-        by_fallback[(_norm_address(i.property.address if i.property else ''), _job_for(i.inspection_type, i),
-                     when.date() if when else None)] = i
+        day = when.date() if when else None
+        ref = _norm_ref(i.reference_number)
+        if ref:
+            by_ref_date.setdefault((ref, day), []).append(i)
+            by_ref.setdefault(ref, []).append(i)
+        by_addr.setdefault((_norm_address(i.property.address if i.property else ''), _job_for(i.inspection_type, i), day), []).append(i)
+    used = set()
+
+    def find(r):
+        """The InspectPro job this sheet row is, or None. Each job is claimed by one row only."""
+        insp = by_id.get(r['app_id']) if r['app_id'] else None
+        if insp is not None and insp.id not in used:
+            return insp
+        ref = _norm_ref(r['reference'])
+        pools = [by_ref_date.get((ref, r['date']), []) if ref else [],
+                 by_addr.get((_norm_address(r['address']), r['job'], r['date']), []),
+                 [i for i in by_ref.get(ref, []) if abs(((i.conduct_date or i.scheduled_date).date() - r['date']).days) <= 7] if ref else []]
+        for pool in pools:
+            free = [i for i in pool if i.id not in used]
+            if len(free) == 1 or (free and r['job'] and any(_job_for(i.inspection_type, i) == r['job'] for i in free)):
+                return next((i for i in free if _job_for(i.inspection_type, i) == r['job']), free[0])
+        return None
 
     clients = {}
     for c in Client.query.all():
@@ -138,16 +164,18 @@ def plan(rows: list) -> dict:
         people.setdefault((u.name or '').split(' ')[0].lower(), []).append(u)
 
     existing = {k for (k,) in HistoricalJob.query.with_entities(HistoricalJob.source_key).all()}
-    out = {'app': [], 'new': [], 'existing': 0, 'unmatched_clients': {}, 'unmatched_clerks': {}, 'jobs_seen': {}}
+    out = {'app': [], 'new': [], 'stale': set(), 'existing': 0, 'unmatched_clients': {}, 'unmatched_clerks': {}, 'jobs_seen': {}}
     seen_keys = {}
+    rows = sorted(rows, key=lambda r: r['app_id'] is None)      # rows that name their job claim it first
     for r in rows:
         out['jobs_seen'][r['job_text'] or '(blank)'] = out['jobs_seen'].get(r['job_text'] or '(blank)', 0) + 1
-        insp = by_id.get(r['app_id']) if r['app_id'] else None
-        insp = insp or by_fallback.get((_norm_address(r['address']), r['job'], r['date']))
-        if insp is not None:
-            out['app'].append((r, insp))
-            continue
+        insp = find(r)
         base = '|'.join([r['tab'], r['reference'], r['date'].isoformat(), r['job'], _norm_address(r['address'])]).lower()[:380]
+        if insp is not None:
+            used.add(insp.id)
+            out['app'].append((r, insp))
+            out['stale'].add(base)          # an earlier import stored this row as history: it is a real job, so remove that copy
+            continue
         seen_keys[base] = seen_keys.get(base, 0) + 1
         key = base if seen_keys[base] == 1 else f'{base}|{seen_keys[base]}'
         if key in existing:
@@ -175,7 +203,8 @@ def run(dry: bool = True) -> dict:
         y = years.setdefault(str(r['date'].year), {'jobs': 0, 'fees': 0.0})
         y['jobs'] += 1
         y['fees'] += float(r['fee'] or 0)
-    result = {'dry_run': dry, 'sheet_rows': len(rows), 'matched_inspectpro_jobs': len(p['app']),
+    stale = HistoricalJob.query.filter(HistoricalJob.source_key.in_(p['stale'])).all() if p['stale'] else []
+    result = {'dry_run': dry, 'duplicates_removed': len(stale), 'sheet_rows': len(rows), 'matched_inspectpro_jobs': len(p['app']),
               'new_history_jobs': len(p['new']), 'already_imported': p['existing'], 'new_by_year': years,
               'unmatched_clients': p['unmatched_clients'], 'unmatched_clerks': p['unmatched_clerks'],
               'jobs_seen': p['jobs_seen'], 'reconciled': {'fee': 0, 'typing_fee': 0, 'paid': 0}}
@@ -210,6 +239,8 @@ def run(dry: bool = True) -> dict:
             bill.paid_at = datetime.now(timezone.utc)
 
     if not dry:
+        for h in stale:
+            db.session.delete(h)
         for key, r, client, clerk in p['new']:
             db.session.add(HistoricalJob(
                 source_key=key, source_tab=r['tab'], source_row=r['row'], client_id=client.id if client else None,

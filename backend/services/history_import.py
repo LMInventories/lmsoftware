@@ -121,11 +121,15 @@ def _norm_ref(text) -> str:
 
 
 def _same_place(a: str, b: str) -> bool:
-    """Two normalised addresses are the same place when one is the other plus a town or postcode on the end."""
+    """Two normalised addresses are the same place when one is the other plus a town or postcode, or has extra words in it."""
     if not a or not b:
         return False
     short, long_ = sorted((a, b), key=len)
-    return len(short) >= 8 and (long_ == short or long_.startswith(short + ' '))
+    if len(short) >= 8 and (long_ == short or long_.startswith(short + ' ')):
+        return True
+    # one address is the other with a word or two added or left out (e.g. ", London"): every word of the shorter is in the longer
+    words = short.split()
+    return len(words) >= 4 and set(words) <= set(long_.split())
 
 
 def _norm_address(text) -> str:

@@ -60,10 +60,12 @@ function rowClass(r) {
   return ''
 }
 
+const rowKey = r => r.history_id ? `h${r.history_id}` : r.inspection_id
+
 async function save(row, changes) {
-  savingId.value = row.inspection_id
+  savingId.value = rowKey(row)
   try {
-    const res = await api.updateFinanceRow(row.inspection_id, changes)
+    const res = row.history_id ? await api.updateHistoryRow(row.history_id, changes) : await api.updateFinanceRow(row.inspection_id, changes)
     Object.assign(row, res.data)
     api.getFinanceSummary().then(s => { summary.value = s.data })
   } catch (e) {
@@ -218,12 +220,15 @@ function exportCsv() {
         <tbody>
           <tr v-if="loading"><td colspan="12" class="fin-empty">Loading…</td></tr>
           <tr v-else-if="!shown.length"><td colspan="12" class="fin-empty">No jobs match.</td></tr>
-          <tr v-for="r in shown" :key="r.inspection_id" :class="rowClass(r)">
+          <tr v-for="r in shown" :key="rowKey(r)" :class="rowClass(r)">
             <td>{{ r.client }}</td>
             <td>{{ r.clerk }}</td>
             <td>{{ dateText(r.date) }}</td>
             <td>{{ r.reference }}</td>
-            <td class="addr"><router-link :to="`/inspections/${r.inspection_id}`">{{ r.address }}</router-link></td>
+            <td class="addr">
+              <span v-if="r.history_id" title="From the old spreadsheet, before InspectPro. Money only: there is no report.">{{ r.address }} <span class="pill">imported</span></span>
+              <router-link v-else :to="`/inspections/${r.inspection_id}`">{{ r.address }}</router-link>
+            </td>
             <td>{{ r.job }}</td>
             <td class="c">{{ r.size }}</td>
             <td class="num">
@@ -238,12 +243,12 @@ function exportCsv() {
             </td>
             <td class="inv">
               <span v-if="r.invoice_status" :class="['pill', r.invoice_status]">{{ r.invoice_status }}</span>
-              <button v-if="!r.invoice_status" class="mini" :disabled="busyInvoice === r.inspection_id" @click="invoiceAction(r, 'create')">Create</button>
+              <button v-if="!r.invoice_status && !r.history_id" class="mini" :disabled="busyInvoice === r.inspection_id" @click="invoiceAction(r, 'create')">Create</button>
               <button v-if="r.invoice_status === 'generated'" class="mini" :disabled="busyInvoice === r.inspection_id" @click="invoiceAction(r, 'send')">Send</button>
               <button v-if="r.invoice_status && r.invoice_status !== 'void'" class="mini" @click="download(r)">PDF</button>
             </td>
             <td class="c">
-              <input type="checkbox" :checked="r.paid" :disabled="savingId === r.inspection_id"
+              <input type="checkbox" :checked="r.paid" :disabled="savingId === rowKey(r)"
                      :aria-label="`Paid: ${r.address}`" @change="save(r, { paid: $event.target.checked })" />
             </td>
           </tr>

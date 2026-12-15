@@ -18,7 +18,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Optional
 
-from services import billing, mailer
+from services import billing, branding, email_layout, mailer
 
 DEFAULT_SUBJECT = 'Upcoming Property Inspection – Confirmation Required'
 DEFAULT_BODY = ('Good morning,\n\nThis is a quick confirmation regarding the inspection scheduled for {date} at:\n\n'
@@ -66,15 +66,16 @@ def send_one(inspection, profile) -> tuple[bool, Optional[str]]:
     values = {'date': _long_date(when), 'address': inspection.property.address or '',
               'reference': inspection.reference_number or '',
               'client': (inspection.property.client.company or inspection.property.client.name or '') if inspection.property.client else '',
-              'company': (settings.get('company_name') or '').strip() or 'L&M Inventories'}
+              'company': branding.company_name()}
     subject = profile.pre_inspection_subject or DEFAULT_SUBJECT
     for key, value in values.items():
         subject = subject.replace('{' + key + '}', str(value))
-    body = mailer.fill_template(profile.pre_inspection_body or DEFAULT_BODY, values)
+    body, inline = email_layout.wrap(mailer.fill_template(profile.pre_inspection_body or DEFAULT_BODY, values), subject)
     bcc = profile.bcc or settings.get('default_bcc') or None
     return mailer.send_mail('pre_inspection', profile.pre_inspection_recipients, subject, body,
                             from_addr=profile.from_override or None, bcc=bcc, inspection_id=inspection.id,
-                            dry_run=bool(settings.get('email_dry_run')) or None)
+                            dry_run=bool(settings.get('email_dry_run')) or None,
+                            inline_images=inline)
 
 
 def run_daily(today: Optional[date] = None, dry: bool = False) -> dict:

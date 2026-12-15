@@ -17,7 +17,7 @@ def setup(app, world, monkeypatch):
     billing.save_settings({'payee_name': 'Miss R Lee', 'account_number': '12345678', 'sort_code': '11-22-33'})
     sent = []
     monkeypatch.setattr(mailer.ResendProvider, 'send',
-                        lambda self, frm, to, subject, html, attachments, bcc=None, reply_to=None:
+                        lambda self, frm, to, subject, html, attachments, bcc=None, reply_to=None, inline_images=None:
                         (sent.append({'to': to, 'subject': subject, 'html': html, 'files': [a[0] for a in attachments],
                                       'bcc': bcc, 'from': frm}) or (True, 'msg1', None)))
     h = lambda u: {'Authorization': f"Bearer {create_access_token(identity=str(u.id))}"}
@@ -114,7 +114,7 @@ def test_custom_wording_is_used_and_escaped(setup):
     inv, _, _ = invoicing.generate_invoice(job(setup, address='A & B'))
     invoicing.send_invoice(inv)
     assert setup['sent'][0]['subject'] == 'Inv LM100'
-    assert setup['sent'][0]['html'] == 'Hi &lt;b&gt;A &amp; B&lt;/b&gt; total £130.00'
+    assert 'Hi &lt;b&gt;A &amp; B&lt;/b&gt; total £130.00' in setup['sent'][0]['html']
 
 
 def test_dry_run_logs_but_leaves_the_invoice_unsent(setup):
@@ -251,7 +251,7 @@ def test_client_and_bold_placeholders_in_custom_wording(setup):
     profile(setup, invoice_body='Dear {client}, **{reference}** is {total}')
     inv, _, _ = invoicing.generate_invoice(job(setup))
     invoicing.send_invoice(inv)
-    assert setup['sent'][0]['html'] == 'Dear Acme Lettings, <b>LM100</b> is £130.00'
+    assert 'Dear Acme Lettings, <b>LM100</b> is £130.00' in setup['sent'][0]['html']
 
 
 def test_email_defaults_endpoint_lists_wording_and_placeholders(setup):
@@ -298,3 +298,75 @@ def test_test_email_validates_address_and_permissions(setup):
     url = f"/api/billing/profiles/{setup['client'].id}/test-email"
     assert setup['http'].post(url, json={'to': 'nope'}, headers=setup['h'](setup['manager'])).status_code == 400
     assert setup['http'].post(url, json={'to': 'a@b.co'}, headers=setup['h'](setup['clerk'])).status_code == 403
+
+
+def _mediabox(pdf: bytes):
+    import re
+    m = re.search(rb'/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]', pdf)
+    return float(m.group(1)), float(m.group(2))
+
+
+def _logo_setting():
+    import base64
+    from PIL import Image
+    from models import SystemSetting
+    from services import branding
+    buf = io.BytesIO()
+    Image.new('RGB', (400, 150), (20, 60, 160)).save(buf, 'PNG')
+    db.session.add(SystemSetting(key='logo', value='data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()))
+    db.session.commit()
+    branding._cache.clear()
+
+
+def test_orientation_default_and_per_client_override(setup):
+    p = profile(setup, uplift_pct=10, credit_note_enabled=True, invoice_format='both')
+    inv, _, _ = invoicing.generate_invoice(job(setup))
+    w, h = _mediabox(invoicing.render_pdf(inv))
+    assert h > w                                                   # portrait by default
+    billing.save_settings({'invoice_orientation': 'landscape'})
+    w, h = _mediabox(invoicing.render_pdf(inv))
+    assert w > h                                                   # the global default applies
+    p.invoice_orientation = 'portrait'
+    db.session.commit()
+    w, h = _mediabox(invoicing.render_pdf(inv))
+    assert h > w                                                   # the client's own choice wins
+    p.invoice_orientation = 'landscape'
+    db.session.commit()
+    w, h = _mediabox(invoicing.render_credit_note_pdf(inv))
+    assert w > h
+
+
+def test_orientation_is_validated_and_saved(setup):
+    profile(setup)
+    h = setup['h'](setup['manager'])
+    assert setup['http'].put('/api/billing/settings', json={'invoice_orientation': 'diagonal'}, headers=h).status_code == 400
+    assert setup['http'].put('/api/billing/settings', json={'invoice_orientation': 'landscape'}, headers=h).get_json()['invoice_orientation'] == 'landscape'
+    url = f"/api/billing/profiles/{setup['client'].id}"
+    assert setup['http'].put(url, json={'invoice_orientation': 'sideways'}, headers=h).status_code == 400
+    out = setup['http'].put(url, json={'invoice_orientation': 'portrait'}, headers=h).get_json()
+    assert out['invoice_orientation'] == 'portrait'
+    assert setup['http'].put(url, json={'invoice_orientation': ''}, headers=h).get_json()['invoice_orientation'] == ''
+
+
+def test_logo_appears_on_pdf_and_xlsx_and_files_still_render_without_one(setup):
+    profile(setup, invoice_format='both')
+    inv, _, _ = invoicing.generate_invoice(job(setup))
+    plain_pdf, plain_xlsx = invoicing.render_pdf(inv), invoicing.render_xlsx(inv)
+    _logo_setting()
+    assert len(invoicing.render_pdf(inv)) > len(plain_pdf)          # an embedded image makes it bigger
+    from openpyxl import load_workbook
+    ws = load_workbook(io.BytesIO(invoicing.render_xlsx(inv))).active
+    assert len(ws._images) == 1 and ws.page_setup.orientation == 'portrait'
+    assert len(load_workbook(io.BytesIO(plain_xlsx)).active._images) == 0
+
+
+def test_invoice_email_is_branded_with_an_inline_logo(setup):
+    profile(setup)
+    _logo_setting()
+    inv, _, _ = invoicing.generate_invoice(job(setup))
+    subject, page, inline = invoicing.branded_email(inv, profile_of(setup))
+    assert 'cid:company-logo' in page and inline[0][0] == 'company-logo' and 'InspectPro' not in page
+
+
+def profile_of(world):
+    return ClientBillingProfile.query.filter_by(client_id=world['client'].id).first()

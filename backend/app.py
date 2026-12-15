@@ -317,6 +317,11 @@ def _setup_database():
         _alter_column("client_billing_profiles.invoice_start_date",
                       "ALTER TABLE client_billing_profiles ADD COLUMN invoice_start_date DATE")
 
+    # client_billing_profiles.invoice_orientation — portrait/landscape override per client
+    if not column_exists('client_billing_profiles', 'invoice_orientation'):
+        _alter_column("client_billing_profiles.invoice_orientation",
+                      "ALTER TABLE client_billing_profiles ADD COLUMN invoice_orientation VARCHAR(10)")
+
     # client_billing_profiles.pre_inspection_start_date — go-live date for app-sent pre-inspection emails
     if not column_exists('client_billing_profiles', 'pre_inspection_start_date'):
         _alter_column("client_billing_profiles.pre_inspection_start_date",

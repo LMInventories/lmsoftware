@@ -25,6 +25,7 @@ from services import billing, mailer
 billing_bp = Blueprint('billing', __name__)
 
 _FORMATS = ('pdf', 'xlsx', 'both')
+_ORIENTATIONS = ('portrait', 'landscape')
 _SEND_RULES = ('same_day', 'manual')
 
 def _sheet_name(client) -> str:
@@ -57,6 +58,8 @@ def put_settings():
             if not 0 <= value <= 365:
                 return jsonify({'error': f'{key} must be between 0 and 365'}), 400
             data[key] = value
+    if 'invoice_orientation' in data and data['invoice_orientation'] not in _ORIENTATIONS:
+        return jsonify({'error': 'invoice_orientation must be portrait or landscape'}), 400
     if 'job_labels' in data and not (isinstance(data['job_labels'], dict)
                                      and all(isinstance(v, str) for v in data['job_labels'].values())):
         return jsonify({'error': 'job_labels must map each job to its invoice wording'}), 400
@@ -122,6 +125,10 @@ def _clean_profile(data: dict):
         if data['invoice_format'] not in _FORMATS:
             return None, f'invoice_format must be one of {", ".join(_FORMATS)}'
         out['invoice_format'] = data['invoice_format']
+    if 'invoice_orientation' in data:
+        if data['invoice_orientation'] not in ('',) + _ORIENTATIONS:
+            return None, 'invoice_orientation must be portrait, landscape or blank (use the default)'
+        out['invoice_orientation'] = data['invoice_orientation'] or None
     if 'invoice_send_rule' in data:
         if data['invoice_send_rule'] not in _SEND_RULES:
             return None, f'invoice_send_rule must be one of {", ".join(_SEND_RULES)}'

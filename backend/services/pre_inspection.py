@@ -65,6 +65,7 @@ def send_one(inspection, profile) -> tuple[bool, Optional[str]]:
     when = (inspection.conduct_date or inspection.scheduled_date).date()
     values = {'date': _long_date(when), 'address': inspection.property.address or '',
               'reference': inspection.reference_number or '',
+              'client': (inspection.property.client.company or inspection.property.client.name or '') if inspection.property.client else '',
               'company': (settings.get('company_name') or '').strip() or 'L&M Inventories'}
     subject = profile.pre_inspection_subject or DEFAULT_SUBJECT
     for key, value in values.items():

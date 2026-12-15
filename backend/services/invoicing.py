@@ -25,7 +25,7 @@ from typing import Optional
 from services import billing, mailer
 
 DEFAULT_SUBJECT = 'Invoice Attached – {address}'
-DEFAULT_BODY = ('Good morning,\n\nPlease find attached the invoice for:\n\n{address}\n\n'
+DEFAULT_BODY = ('Good morning,\n\nPlease find attached the invoice for:\n\n**{address}**\n\n'
                 'Let us know if you need amendments.\n\nKind regards,\n{company}')
 
 
@@ -303,7 +303,8 @@ def email_parts(invoice, profile) -> tuple[str, str]:
     """(subject, html body) from the client's wording, or the standard wording."""
     settings = billing.get_settings()
     values = {'address': invoice.address or '', 'reference': invoice.number, 'job': _label(invoice),
-              'date': _d(invoice.invoice_date), 'total': _gbp(invoice.total), 'company': _company(settings)}
+              'date': _d(invoice.invoice_date), 'total': _gbp(invoice.total), 'company': _company(settings),
+              'client': bill_to(invoice)['name']}
     subject = (profile.invoice_subject if profile and profile.invoice_subject else DEFAULT_SUBJECT)
     for key, value in values.items():
         subject = subject.replace('{' + key + '}', str(value))

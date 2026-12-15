@@ -268,3 +268,9 @@ def test_credit_note_credits_only_the_uplift(setup):
     assert invoicing.credit_amount(inv) == -(inv.total - inv.net)            # -10% of the fee
     assert invoicing.credit_amount(inv) == (inv.total * Decimal(-10) / Decimal(110)).quantize(Decimal('0.01'))
     assert invoicing.credit_note_number(inv) == f'{inv.number}CR'
+
+
+def test_no_credit_note_when_there_is_no_uplift(setup):
+    profile(setup, uplift_pct=0, credit_note_enabled=True, invoice_format='pdf')
+    inv, _, _ = invoicing.generate_invoice(job(setup))
+    assert len(invoicing.files_for(inv)) == 1

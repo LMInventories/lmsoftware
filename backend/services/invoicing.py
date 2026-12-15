@@ -220,7 +220,7 @@ def files_for(invoice, profile=None) -> list:
     if fmt in ('xlsx', 'both'):
         out.append((file_name('xlsx', invoice), render_xlsx(invoice),
                     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))
-    if profile and profile.credit_note_enabled:
+    if profile and profile.credit_note_enabled and credit_amount(invoice) != 0:    # nothing to credit without an uplift
         out.append((file_name('credit', invoice), render_credit_note_pdf(invoice), 'application/pdf'))
     return out
 

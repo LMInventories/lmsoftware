@@ -406,7 +406,7 @@ def due_actions(today: Optional[date] = None) -> list:
     today = today or date.today()
     actions = []
     for profile in _live_clients():
-        jobs = (Inspection.query.join(Property, Inspection.property_id == Property.id)
+        jobs = (billing.light(Inspection.query).join(Property, Inspection.property_id == Property.id)
                 .filter(Property.client_id == profile.client_id, Inspection.pdf_import.is_(False),
                         Inspection.inspection_type != 'heads_up').all())
         for insp in jobs:

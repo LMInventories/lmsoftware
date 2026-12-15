@@ -324,7 +324,7 @@ def _ledger_query(year=None, client_id=None):
         from datetime import datetime
         day = db.func.coalesce(Inspection.conduct_date, Inspection.scheduled_date)
         q = q.filter(day >= datetime(year, 1, 1), day < datetime(year + 1, 1, 1))
-    return q
+    return billing.light(q)
 
 
 def _ledger_row(insp, bills, invoices, rules=()) -> dict:

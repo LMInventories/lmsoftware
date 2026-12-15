@@ -48,7 +48,7 @@ def due_jobs(today: Optional[date] = None) -> list:
         if not mailer.split_addresses(profile.pre_inspection_recipients):
             continue
         target = today + timedelta(days=int(profile.pre_inspection_days or 0))
-        jobs = (Inspection.query.join(Property, Inspection.property_id == Property.id)
+        jobs = (billing.light(Inspection.query).join(Property, Inspection.property_id == Property.id)
                 .filter(Property.client_id == profile.client_id, Inspection.pdf_import.is_(False),
                         Inspection.inspection_type != 'heads_up', Inspection.status.notin_(_SKIP_STATUS))
                 .all())

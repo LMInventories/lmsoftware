@@ -171,3 +171,34 @@ def test_summary_matches_the_sheet_dashboard_shape(setup):
     assert s['total_earnings'] == 370.0
     assert s['clients'][0]['jobs'] == 3 and s['clients'][0]['avg_per_month'] == 1.0
     assert s['owed'] == {'amount': 240.0, 'jobs': 2}      # B and C are past and unpaid
+
+
+def test_finance_queries_never_load_the_big_inspection_columns(app, world, monkeypatch):
+    """Production's report_data is ~700 MB across the table: the ledger, invoice run and pre-inspection
+    run must not select it (that made the Finance page time out)."""
+    from sqlalchemy import event
+    from models import db
+    from services import invoicing, pre_inspection
+    from routes import billing as routes_billing
+    from datetime import date
+    from models import ClientBillingProfile
+    db.session.add(ClientBillingProfile(client_id=world['client'].id, invoice_enabled=True, invoice_start_date=date(2026, 1, 1),
+                                        invoice_recipients='a@b.co', pre_inspection_enabled=True,
+                                        pre_inspection_start_date=date(2026, 1, 1), pre_inspection_recipients='a@b.co'))
+    db.session.commit()
+    seen = []
+
+    @event.listens_for(db.engine, 'before_cursor_execute')
+    def grab(conn, cursor, statement, *a):
+        if 'FROM inspections' in statement:
+            seen.append(statement)
+    try:
+        routes_billing._ledger_query(2026).all()
+        invoicing.due_actions()
+        pre_inspection.due_jobs()
+    finally:
+        event.remove(db.engine, 'before_cursor_execute', grab)
+    assert len(seen) >= 3, 'expected the ledger, invoice and pre-inspection queries to run'
+    for statement in seen:
+        select_list = statement.split(' FROM ')[0]
+        assert 'report_data' not in select_list and 'internal_notes' not in select_list

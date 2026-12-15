@@ -259,3 +259,18 @@ def test_email_defaults_endpoint_lists_wording_and_placeholders(setup):
     assert out['invoice']['subject'] == 'Invoice Attached – {address}' and '{client}' not in out['invoice']['subject']
     assert 'client' in out['invoice']['placeholders'] and 'date' in out['pre_inspection']['placeholders']
     assert setup['http'].get('/api/billing/email-defaults', headers=setup['h'](setup['clerk'])).status_code == 403
+
+
+def test_credit_note_credits_only_the_uplift(setup):
+    from decimal import Decimal
+    profile(setup, uplift_pct=10, credit_note_enabled=True)
+    inv, _, _ = invoicing.generate_invoice(job(setup))
+    assert invoicing.credit_amount(inv) == -(inv.total - inv.net)            # -10% of the fee
+    assert invoicing.credit_amount(inv) == (inv.total * Decimal(-10) / Decimal(110)).quantize(Decimal('0.01'))
+    assert invoicing.credit_note_number(inv) == f'{inv.number}CR'
+
+
+def test_no_credit_note_when_there_is_no_uplift(setup):
+    profile(setup, uplift_pct=0, credit_note_enabled=True, invoice_format='pdf')
+    inv, _, _ = invoicing.generate_invoice(job(setup))
+    assert len(invoicing.files_for(inv)) == 1

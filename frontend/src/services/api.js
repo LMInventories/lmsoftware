@@ -293,6 +293,7 @@ const api = {
   downloadInvoice(inspectionId, kind = 'pdf') {
     return http.get(`/api/billing/invoices/${inspectionId}/file`, { params: { kind }, responseType: 'blob' })
   },
+  runPreInspection(dry = true)         { return http.post('/api/billing/pre-inspection/run', null, { params: dry ? { dry: 1 } : {} }) },
   runInvoices(dry = true)              { return http.post('/api/billing/invoices/run', null, { params: dry ? { dry: 1 } : {} }) },
   saveClientEmailSettings(clientId, prefs) { return http.put(`/api/email/client/${clientId}/settings`, prefs) },
   sendTestEmail(to)                    { return http.post('/api/email/test', { to }) },

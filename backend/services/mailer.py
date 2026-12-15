@@ -41,6 +41,16 @@ def invalid_addresses(value) -> list[str]:
     return [a for a in split_addresses(value) if not _ADDRESS.match(a)]
 
 
+def fill_template(template: str, values: dict) -> str:
+    """HTML for an email body: the text is escaped, {placeholders} are replaced with escaped values
+    (unknown ones are left as typed) and line breaks become <br>."""
+    import html
+    out = html.escape(template)
+    for key, value in values.items():
+        out = out.replace('{' + key + '}', html.escape(str(value)))
+    return out.replace('\n', '<br>')
+
+
 # ── Providers ────────────────────────────────────────────────────────────────
 
 class ResendProvider:

@@ -14,7 +14,7 @@ const cardDirty = ref(false)
 const BLANK = {
   invoice_enabled: false, invoice_start_date: '', invoice_format: 'pdf', uplift_pct: 0, invoice_recipients: '',
   invoice_send_rule: 'same_day', credit_note_enabled: false, save_to_drive: true, drive_folder_name: '',
-  pre_inspection_enabled: false, pre_inspection_recipients: '', pre_inspection_days: 2,
+  pre_inspection_enabled: false, pre_inspection_start_date: '', pre_inspection_recipients: '', pre_inspection_days: 2,
   bcc: '', from_override: '', invoice_subject: '', invoice_body: '',
   pre_inspection_subject: '', pre_inspection_body: '',
 }
@@ -94,6 +94,7 @@ async function saveCard() {
           <label>Due date (days after the job)<input v-model.number="settings.due_days_final" type="number" min="0" max="365" /></label>
           <label>Copy invoice emails to (BCC)<input v-model="settings.default_bcc" type="email" /></label>
           <label>Daily invoice run at<input v-model="settings.invoice_run_time" placeholder="18:30" /></label>
+          <label>Pre-inspection emails go out at<input v-model="settings.pre_inspection_run_time" placeholder="08:00" /></label>
         </div>
 
         <h3>Job wording on invoices</h3>
@@ -152,6 +153,8 @@ async function saveCard() {
             <div class="grid">
               <label class="wide">Pre-inspection email addresses<input v-model="c.draft.pre_inspection_recipients" /></label>
               <label>Days before<input v-model.number="c.draft.pre_inspection_days" type="number" min="0" max="30" /></label>
+              <label>Start sending from<input v-model="c.draft.pre_inspection_start_date" type="date" /></label>
+              <p class="hint wide">Set this to the day you stop the old spreadsheet automation for this client, so nobody is emailed twice. Placeholders for wording: {date}, {address}, {reference}, {company}.</p>
               <label class="wide">Subject (optional)<input v-model="c.draft.pre_inspection_subject" /></label>
               <label class="wide">Message (optional)<textarea v-model="c.draft.pre_inspection_body" rows="3"></textarea></label>
             </div>

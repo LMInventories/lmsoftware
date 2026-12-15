@@ -108,6 +108,16 @@ def _clean_profile(data: dict):
             except ValueError:
                 return None, 'invoice_start_date must be a date (YYYY-MM-DD)'
 
+    if 'pre_inspection_start_date' in data:
+        raw = data['pre_inspection_start_date']
+        if raw in (None, ''):
+            out['pre_inspection_start_date'] = None
+        else:
+            try:
+                out['pre_inspection_start_date'] = date.fromisoformat(str(raw)[:10])
+            except ValueError:
+                return None, 'pre_inspection_start_date must be a date (YYYY-MM-DD)'
+
     if 'invoice_format' in data:
         if data['invoice_format'] not in _FORMATS:
             return None, f'invoice_format must be one of {", ".join(_FORMATS)}'
@@ -185,6 +195,9 @@ def put_profile(client_id):
     if profile.pre_inspection_enabled and not mailer.split_addresses(profile.pre_inspection_recipients):
         db.session.rollback()
         return jsonify({'error': 'Add at least one pre-inspection recipient before turning those emails on'}), 400
+    if profile.pre_inspection_enabled and profile.pre_inspection_start_date is None:
+        db.session.rollback()
+        return jsonify({'error': 'Set the date pre-inspection emails start, so nothing already sent by the old automation goes out twice.'}), 400
     db.session.commit()
     return jsonify(profile.to_dict())
 
@@ -678,3 +691,12 @@ def run_invoices():
     from services import invoicing
     billing.seed_defaults()
     return jsonify(invoicing.run_daily(dry=request.args.get('dry') == '1'))
+
+
+@billing_bp.route('/pre-inspection/run', methods=['POST'])
+@jwt_required()
+@require_admin_or_manager
+def run_pre_inspection():
+    """Run the pre-inspection email job now. ?dry=1 only lists what it would send and changes nothing."""
+    from services import pre_inspection
+    return jsonify(pre_inspection.run_daily(dry=request.args.get('dry') == '1'))

@@ -119,11 +119,12 @@ async function download(row, kind = 'pdf') {
 
 async function previewRun() {
   try {
-    const { data } = await api.runInvoices(true)
-    say(`Next invoice run would create ${data.generated.length} and send ${data.sent.length} invoice(s).` +
-        (data.failed.length ? ` ${data.failed.length} would fail.` : ''))
+    const [inv, pre] = await Promise.all([api.runInvoices(true), api.runPreInspection(true)])
+    const failed = inv.data.failed.length + pre.data.failed.length
+    say(`Next runs would create ${inv.data.generated.length} and send ${inv.data.sent.length} invoice(s), ` +
+        `and send ${pre.data.sent.length} pre-inspection email(s).` + (failed ? ` ${failed} would fail.` : ''))
   } catch (e) {
-    error.value = e.response?.data?.error || 'Could not preview the invoice run.'
+    error.value = e.response?.data?.error || 'Could not preview the runs.'
   }
 }
 
@@ -146,7 +147,7 @@ function exportCsv() {
     <div class="fin-head">
       <h1>Finance</h1>
       <div class="fin-actions">
-        <button class="fin-btn" @click="previewRun" title="Lists what the daily invoice run would do. Nothing is created or sent.">Preview invoice run</button>
+        <button class="fin-btn" @click="previewRun" title="Lists what the daily invoice and pre-inspection runs would do. Nothing is created or sent.">Preview automatic runs</button>
         <button class="fin-btn" @click="exportCsv" :disabled="!shown.length">Export CSV</button>
       </div>
     </div>

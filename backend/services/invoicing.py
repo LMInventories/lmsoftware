@@ -296,12 +296,7 @@ def save_to_drive(invoice, profile) -> tuple[bool, Optional[str]]:
 
 # ── Sending ──────────────────────────────────────────────────────────────────
 
-def _fill(template: str, values: dict) -> str:
-    """Replace {placeholders} with escaped values; unknown ones are left as typed."""
-    out = html.escape(template)
-    for key, value in values.items():
-        out = out.replace('{' + key + '}', html.escape(str(value)))
-    return out.replace('\n', '<br>')
+_fill = mailer.fill_template
 
 
 def email_parts(invoice, profile) -> tuple[str, str]:

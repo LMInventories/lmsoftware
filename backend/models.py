@@ -963,6 +963,7 @@ class ClientBillingProfile(db.Model):
     pre_inspection_enabled    = db.Column(db.Boolean, default=False, nullable=False)
     pre_inspection_recipients = db.Column(db.Text)    # often differs from invoice_recipients
     pre_inspection_days       = db.Column(db.Integer, default=2, nullable=False)
+    pre_inspection_start_date = db.Column(db.Date)    # emails are only sent on or after this day
     pre_inspection_subject    = db.Column(db.String(255))
     pre_inspection_body       = db.Column(db.Text)
 
@@ -990,6 +991,7 @@ class ClientBillingProfile(db.Model):
             'pre_inspection_enabled':    self.pre_inspection_enabled,
             'pre_inspection_recipients': self.pre_inspection_recipients or '',
             'pre_inspection_days':       self.pre_inspection_days,
+            'pre_inspection_start_date': self.pre_inspection_start_date.isoformat() if self.pre_inspection_start_date else None,
             'pre_inspection_subject':    self.pre_inspection_subject,
             'pre_inspection_body':       self.pre_inspection_body,
             'bcc':                       self.bcc,

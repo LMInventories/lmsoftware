@@ -54,6 +54,7 @@ _DEFAULT_SETTINGS = {
     'due_days_first': 1,        # invoice date = job date + this many days
     'due_days_final': 8,        # due date = job date + this many days
     'default_bcc':    'info@lminventories.co.uk',   # copied on invoice emails unless the client has its own
+    'pre_inspection_run_time': '08:00',             # when pre-inspection emails go out (restart to change)
     'invoice_run_time': '18:30',                    # when the daily invoice run happens (restart to change)
     'job_labels':     _STARTING_JOB_LABELS,
     'email_dry_run':  False,    # replaces the sheet's TEST MODE cell

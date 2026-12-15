@@ -22,7 +22,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Optional
 
-from services import billing, mailer
+from services import billing, branding, email_layout, mailer
 
 DEFAULT_SUBJECT = 'Invoice Attached – {address}'
 DEFAULT_BODY = ('Good morning,\n\nPlease find attached the invoice for:\n\n**{address}**\n\n'
@@ -36,8 +36,8 @@ def _job_date(inspection) -> Optional[date]:
     return when.date() if when else None
 
 
-def _company(settings) -> str:
-    return (settings.get('company_name') or '').strip() or 'L&M Inventories'
+def _company(settings=None) -> str:
+    return branding.company_name()
 
 
 def bill_to(invoice) -> dict:
@@ -81,47 +81,74 @@ def _d(value) -> str:
 
 # ── Files ────────────────────────────────────────────────────────────────────
 
+def _orientation(invoice) -> str:
+    """portrait or landscape: the client's own choice, else the billing default."""
+    from models import Client, db
+    client = db.session.get(Client, invoice.client_id) if invoice.client_id else None
+    profile = client.billing_profile if client else None
+    choice = (profile.invoice_orientation if profile else None) or billing.get_settings().get('invoice_orientation')
+    return choice if choice in ('portrait', 'landscape') else 'portrait'
+
+
 def _render_pdf(invoice, title: str, number: str, description: str, amount=None) -> bytes:
     from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.platypus import Image, SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 
     settings = billing.get_settings()
+    brand = branding.get_branding()
     to = bill_to(invoice)
     amount = invoice.total if amount is None else amount
+    page = landscape(A4) if _orientation(invoice) == 'landscape' else A4
+    margin = 18 * mm
+    width = page[0] - 2 * margin                    # every table is sized from this, so both layouts fill the page
     ink, muted, rule = colors.HexColor('#1e293b'), colors.HexColor('#64748b'), colors.HexColor('#cbd5e1')
+    accent = colors.HexColor('#1e3a8a')
 
     def style(name, **kw):
         return ParagraphStyle(name, fontName=kw.pop('font', 'Helvetica'), fontSize=kw.pop('size', 10),
                               leading=kw.pop('leading', 14), textColor=kw.pop('color', ink), **kw)
 
-    h_big, body, small = style('big', font='Helvetica-Bold', size=24, leading=28), style('b'), style('s', size=9, color=muted)
+    h_big, body, small = style('big', font='Helvetica-Bold', size=24, leading=28, color=accent, alignment=2), style('b'), style('s', size=9, color=muted)
     bold, right = style('bold', font='Helvetica-Bold'), style('r', alignment=2)
     esc = lambda v: html.escape(str(v or ''))
     lines = lambda v: '<br/>'.join(esc(x) for x in str(v or '').splitlines() if x.strip())
 
+    # ── Header: company logo (or name) and details on the left, the document title on the right
+    left = []
+    if brand['logo']:
+        w, h = brand['logo_size']
+        scale = min(52 * mm / w, 22 * mm / h)
+        left.append(Image(io.BytesIO(brand['logo']), width=w * scale, height=h * scale, hAlign='LEFT'))
+        left.append(Spacer(1, 2 * mm))
+        left.append(Paragraph(f'<b>{esc(brand["name"])}</b>', body))
+    else:
+        left.append(Paragraph(esc(brand['name']), style('co', font='Helvetica-Bold', size=16, leading=20, color=accent)))
+    for line in brand['address_lines']:
+        left.append(Paragraph(esc(line), small))
     story = []
-    head = Table([[Paragraph(esc(_company(settings)), style('co', font='Helvetica-Bold', size=14)), Paragraph(title, h_big)]],
-                 colWidths=[95 * mm, 80 * mm])
-    head.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('ALIGN', (1, 0), (1, 0), 'RIGHT')]))
-    story += [head, Spacer(1, 8 * mm)]
+    head = Table([[left, Paragraph(title, h_big)]], colWidths=[width * 0.6, width * 0.4])
+    head.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('ALIGN', (1, 0), (1, 0), 'RIGHT'),
+                              ('LINEBELOW', (0, 0), (-1, 0), 1.2, accent), ('BOTTOMPADDING', (0, 0), (-1, 0), 8)]))
+    story += [head, Spacer(1, 7 * mm)]
 
     meta = [[Paragraph(f'{title} Number', small), Paragraph(esc(number), bold)],
             [Paragraph(f'{title} Date', small), Paragraph(_d(invoice.invoice_date), body)],
             [Paragraph('Due Date', small), Paragraph(_d(invoice.due_date), body)]]
-    left = [Paragraph('<b>Bill to</b>', small), Paragraph(esc(to['name']), bold),
-            Paragraph(lines(to['address']), body), Paragraph(esc(to['email']), body)]
-    mine = [Paragraph('<b>From</b>', small),
-            Paragraph(f"Email: {esc(settings.get('invoice_email'))}", body),
-            Paragraph(f"Web: {esc(settings.get('invoice_website'))}", body)]
+    to_block = [Paragraph('<b>Bill to</b>', small), Paragraph(esc(to['name']), bold),
+                Paragraph(lines(to['address']), body), Paragraph(esc(to['email']), body)]
+    contact = [Paragraph('<b>From</b>', small), Paragraph(f"Email: {esc(settings.get('invoice_email'))}", body),
+               Paragraph(f"Web: {esc(settings.get('invoice_website'))}", body)]
+    if brand['phone']:
+        contact.append(Paragraph(f"Tel: {esc(brand['phone'])}", body))
     pay = [Paragraph('<b>Payable to</b>', small), Paragraph(esc(settings.get('payee_name')), bold),
            Paragraph(f"Account No: {esc(settings.get('account_number'))}", body),
            Paragraph(f"Sort Code: {esc(settings.get('sort_code'))}", body)]
-    mtab = Table(meta, colWidths=[28 * mm, 40 * mm])
+    mtab = Table(meta, colWidths=[width * 0.2, width * 0.2])
     mtab.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('BOTTOMPADDING', (0, 0), (-1, -1), 2)]))
-    top = Table([[left, mtab], [mine, pay]], colWidths=[95 * mm, 80 * mm])
+    top = Table([[to_block, mtab], [contact, pay]], colWidths=[width * 0.6, width * 0.4])
     top.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('BOTTOMPADDING', (0, 0), (-1, -1), 10)]))
     story += [top, Spacer(1, 6 * mm)]
 
@@ -130,7 +157,7 @@ def _render_pdf(invoice, title: str, number: str, description: str, amount=None)
             [Paragraph(f'<b>{esc(description)}</b>', body), Paragraph(esc(invoice.address), body),
              Paragraph('1', right), Paragraph(_gbp(amount), right), Paragraph(_gbp(amount), right)],
             ['', '', '', Paragraph('<b>TOTAL</b>', right), Paragraph(f'<b>{_gbp(amount)}</b>', right)]]
-    table = Table(rows, colWidths=[42 * mm, 71 * mm, 12 * mm, 25 * mm, 25 * mm])
+    table = Table(rows, colWidths=[width * 0.24, width * 0.42, width * 0.07, width * 0.135, width * 0.135])
     table.setStyle(TableStyle([
         ('LINEBELOW', (0, 0), (-1, 0), 0.8, ink), ('LINEBELOW', (0, 1), (-1, 1), 0.4, rule),
         ('VALIGN', (0, 0), (-1, -1), 'TOP'), ('TOPPADDING', (0, 0), (-1, -1), 5), ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
@@ -139,8 +166,8 @@ def _render_pdf(invoice, title: str, number: str, description: str, amount=None)
     story.append(table)
 
     buffer = io.BytesIO()
-    SimpleDocTemplate(buffer, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=18 * mm,
-                      bottomMargin=18 * mm, title=f'{title} {number}').build(story)
+    SimpleDocTemplate(buffer, pagesize=page, leftMargin=margin, rightMargin=margin, topMargin=margin,
+                      bottomMargin=margin, title=f'{title} {number}').build(story)
     return buffer.getvalue()
 
 
@@ -172,7 +199,21 @@ def render_xlsx(invoice) -> bytes:
     ws = wb.active
     ws.title = 'Invoice'
     bold = Font(bold=True)
-    ws['A1'], ws['A1'].font = _company(settings), Font(bold=True, size=14)
+    brand = branding.get_branding()
+    if brand['logo']:
+        from openpyxl.drawing.image import Image as XlImage
+        w, h = brand['logo_size']
+        scale = min(170 / w, 60 / h)
+        picture = XlImage(io.BytesIO(brand['logo']))
+        picture.width, picture.height = int(w * scale), int(h * scale)
+        ws.add_image(picture, 'A1')
+        ws.row_dimensions[1].height = picture.height * 0.75 + 4         # points
+        ws['A2'], ws['A2'].font = brand['name'], Font(bold=True, size=11)
+    else:
+        ws['A1'], ws['A1'].font = brand['name'], Font(bold=True, size=14)
+    ws.page_setup.orientation = _orientation(invoice)
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws['I1'], ws['I1'].font = 'Invoice', Font(bold=True, size=20)
     for row, (label, value) in enumerate([('Invoice Number', invoice.number), ('Invoice Date', invoice.invoice_date),
                                           ('Due Date', invoice.due_date)], start=3):
@@ -319,6 +360,13 @@ def email_parts(invoice, profile) -> tuple[str, str]:
     return subject, body
 
 
+def branded_email(invoice, profile) -> tuple[str, str, list]:
+    """(subject, full branded html, inline images): what the client actually receives."""
+    subject, body = email_parts(invoice, profile)
+    page, inline = email_layout.wrap(body, subject)
+    return subject, page, inline
+
+
 def send_invoice(invoice):
     """Email the invoice. Returns (ok, error). In dry-run mode the email is only logged and the invoice
     stays "generated", so a rehearsal never marks anything as sent."""
@@ -330,13 +378,14 @@ def send_invoice(invoice):
         return False, 'This client has no invoice email addresses.'
 
     settings = billing.get_settings()
-    subject, body = email_parts(invoice, profile)
+    subject, body, inline = branded_email(invoice, profile)
     attachments = [(name, data) for name, data, _mime in files_for(invoice, profile)]
     bcc = (profile.bcc if profile and profile.bcc else settings.get('default_bcc')) or None
     dry = bool(settings.get('email_dry_run'))
     ok, err = mailer.send_mail('invoice', recipients, subject, body, attachments,
                                from_addr=(profile.from_override if profile else None) or None, bcc=bcc,
-                               inspection_id=invoice.inspection_id, invoice_id=invoice.id, dry_run=dry)
+                               inspection_id=invoice.inspection_id, invoice_id=invoice.id, dry_run=dry,
+                               inline_images=inline)
     if ok and not dry:
         invoice.status = 'sent'
         invoice.sent_at = datetime.now(timezone.utc)

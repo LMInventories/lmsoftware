@@ -57,7 +57,7 @@ def fill_template(template: str, values: dict) -> str:
 class ResendProvider:
     name = 'resend'
 
-    def send(self, from_addr, to, subject, html, attachments, bcc=None, reply_to=None):
+    def send(self, from_addr, to, subject, html, attachments, bcc=None, reply_to=None, inline_images=None):
         """Returns (ok, provider_message_id, error)."""
         import resend
         api_key = os.environ.get('RESEND_API_KEY', '')
@@ -75,6 +75,10 @@ class ResendProvider:
                 {'filename': name, 'content': base64.b64encode(data).decode('utf-8')}
                 for name, data in attachments
             ]
+        if inline_images:                     # shown inside the email body via <img src="cid:...">
+            params.setdefault('attachments', []).extend(
+                {'filename': name, 'content': base64.b64encode(data).decode('utf-8'), 'content_id': cid}
+                for cid, data, name in inline_images)
         try:
             result = resend.Emails.send(params)
             return True, (result or {}).get('id'), None
@@ -101,7 +105,8 @@ def default_sender() -> str:
 def send_mail(kind: str, to, subject: str, html: str, attachments=None, *,
               from_addr: Optional[str] = None, bcc=None, reply_to: Optional[str] = None,
               inspection_id: Optional[int] = None, invoice_id: Optional[int] = None,
-              dry_run: Optional[bool] = None, provider: Optional[str] = None) -> tuple[bool, Optional[str]]:
+              dry_run: Optional[bool] = None, provider: Optional[str] = None,
+              inline_images=None) -> tuple[bool, Optional[str]]:
     """Send (or, in dry-run, only log) one email. Returns (ok, error). Never raises.
 
     A dry run is recorded with status 'dry_run' and counts as success, so the
@@ -131,7 +136,8 @@ def send_mail(kind: str, to, subject: str, html: str, attachments=None, *,
             impl = _provider(provider)
             log.provider = impl.name
             ok, pid, err = impl.send(sender, recipients, subject, html, attachments or [],
-                                     bcc=split_addresses(bcc) or None, reply_to=reply_to)
+                                     bcc=split_addresses(bcc) or None, reply_to=reply_to,
+                                     inline_images=inline_images or None)
         log.provider_id = pid
         log.status = 'sent' if ok else 'failed'
         log.error = err

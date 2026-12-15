@@ -951,6 +951,7 @@ class ClientBillingProfile(db.Model):
     invoice_start_date      = db.Column(db.Date)      # go-live: jobs before this are never invoiced by InspectPro
     invoice_format          = db.Column(db.String(10), default='pdf', nullable=False)   # pdf | xlsx | both
     uplift_pct              = db.Column(db.Numeric(6, 2), default=0, nullable=False)    # e.g. 10 = +10%
+    invoice_orientation     = db.Column(db.String(10))  # portrait | landscape; blank = the billing default
     invoice_recipients      = db.Column(db.Text)      # comma-separated addresses
     invoice_send_rule       = db.Column(db.String(10), default='same_day', nullable=False)  # same_day | manual
     invoice_subject         = db.Column(db.String(255))
@@ -980,6 +981,7 @@ class ClientBillingProfile(db.Model):
             'invoice_enabled':           self.invoice_enabled,
             'invoice_start_date':        self.invoice_start_date.isoformat() if self.invoice_start_date else None,
             'invoice_format':            self.invoice_format,
+            'invoice_orientation':       self.invoice_orientation or '',
             'uplift_pct':                float(self.uplift_pct or 0),
             'invoice_recipients':        self.invoice_recipients or '',
             'invoice_send_rule':         self.invoice_send_rule,

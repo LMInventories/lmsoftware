@@ -17,7 +17,7 @@ def setup(app, world, monkeypatch):
     billing.seed_defaults()
     sent = []
     monkeypatch.setattr(mailer.ResendProvider, 'send',
-                        lambda self, frm, to, subject, html, attachments, bcc=None, reply_to=None:
+                        lambda self, frm, to, subject, html, attachments, bcc=None, reply_to=None, inline_images=None:
                         (sent.append({'to': to, 'subject': subject, 'html': html, 'bcc': bcc}) or (True, 'id1', None)))
     h = lambda u: {'Authorization': f"Bearer {create_access_token(identity=str(u.id))}"}
     return {**world, 'sent': sent, 'http': app.test_client(), 'h': h}
@@ -94,7 +94,7 @@ def test_days_ahead_wording_and_sender_come_from_the_profile(setup):
     job(setup, '2026-12-16', 'Z9')
     pre_inspection.run_daily(TODAY)
     mail = setup['sent'][0]
-    assert mail['subject'] == 'Visit Z9' and mail['html'] == 'Hi Z9 Mill Lane on Wednesday 16 December 2026'
+    assert mail['subject'] == 'Visit Z9' and 'Hi Z9 Mill Lane on Wednesday 16 December 2026' in mail['html']
     assert mail['bcc'] == ['audit@example.com']
 
 

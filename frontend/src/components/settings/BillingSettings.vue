@@ -16,7 +16,7 @@ const testing = ref('')             // client_id being tested
 const testResults = ref({})         // client_id -> [{ kind, ok, error, subject, files }]
 
 const BLANK = {
-  invoice_enabled: false, invoice_start_date: '', invoice_format: 'pdf', uplift_pct: 0, invoice_recipients: '',
+  invoice_enabled: false, invoice_start_date: '', invoice_format: 'pdf', invoice_orientation: '', uplift_pct: 0, invoice_recipients: '',
   invoice_send_rule: 'same_day', credit_note_enabled: false, save_to_drive: true, drive_folder_name: '',
   pre_inspection_enabled: false, pre_inspection_start_date: '', pre_inspection_recipients: '', pre_inspection_days: 2,
   bcc: '', from_override: '', invoice_subject: '', invoice_body: '',
@@ -104,9 +104,12 @@ async function saveCard() {
     <template v-else>
       <section class="bs-sec">
         <h2>Invoice details</h2>
-        <p class="hint">These appear on every invoice.</p>
+        <p class="hint">These appear on every invoice. The logo, address and phone on invoices and emails come from Settings &gt; General.</p>
         <div class="grid">
-          <label>Company name on invoices and emails<input v-model="settings.company_name" placeholder="L&amp;M Inventories" /></label>
+          <label>Company name on invoices and emails<input v-model="settings.company_name" placeholder="Blank = the name in General settings" /></label>
+          <label>Invoice page layout
+            <select v-model="settings.invoice_orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select>
+          </label>
           <label>Payable to<input v-model="settings.payee_name" /></label>
           <label>Account number<input v-model="settings.account_number" inputmode="numeric" autocomplete="off" /></label>
           <label>Sort code<input v-model="settings.sort_code" autocomplete="off" /></label>
@@ -151,6 +154,12 @@ async function saveCard() {
               </label>
               <p class="hint wide">Only jobs on or after this date are invoiced here. Set it to the day you stop the old spreadsheet automation for this client, so nothing is sent twice.</p>
               <label class="wide">Invoice email addresses<input v-model="c.draft.invoice_recipients" placeholder="accounts@example.com, other@example.com" /></label>
+              <label>Page layout
+                <select v-model="c.draft.invoice_orientation">
+                  <option value="">Use the default ({{ settings.invoice_orientation || 'portrait' }})</option>
+                  <option value="portrait">Portrait</option><option value="landscape">Landscape</option>
+                </select>
+              </label>
               <label>File type
                 <select v-model="c.draft.invoice_format">
                   <option value="pdf">PDF</option><option value="xlsx">Excel (xlsx)</option><option value="both">PDF and Excel</option>

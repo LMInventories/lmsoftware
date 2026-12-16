@@ -1710,7 +1710,17 @@ def transcribe_usage():
     pdf_import_inspections = len(pdf_insp_ids)
     pdf_avg_usd = (pdf_sonnet_usd / pdf_import_inspections) if pdf_import_inspections else 0
 
+    # When this company is linked to the InspectPro Platform, its per-minute rate (set by InspectPro) applies
+    from services import platform as _platform
+    rate = _platform.transcription_rate()
+    billing = None
+    if rate is not None:
+        cfg = _platform.cached_config() or {}
+        billing = {'rate_per_min_gbp': rate, 'billed_gbp': round(total_audio_secs / 60 * rate, 4),
+                   'plan': (cfg.get('tier') or {}).get('name')}
+
     return jsonify({
+        'billing':          billing,
         'period_days':      int(period),
         'item_calls':       item_count,
         'room_calls':       room_count,

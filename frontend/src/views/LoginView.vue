@@ -10,7 +10,8 @@ const authStore = useAuthStore()
 // ── Login ──────────────────────────────────────────────────────────────────
 const form = ref({ email: '', password: '' })
 const loading = ref(false)
-const error = ref('')
+const error = ref(sessionStorage.getItem('suspended_msg') || '')   // set when InspectPro has suspended the account
+sessionStorage.removeItem('suspended_msg')
 
 async function handleLogin() {
   if (!form.value.email || !form.value.password) {

@@ -524,7 +524,15 @@ def schedule_clerk_summaries(app):
 
         scheduler = BackgroundScheduler(timezone='Europe/London')
 
+        def _paused():
+            """True while the InspectPro Platform has this company suspended: no automatic emails then."""
+            with app.app_context():
+                from services import platform as _plat
+                return _plat.suspended()
+
         def clerk_job():
+            if _paused():
+                return
             settings = _load_global()
             if not settings.get('clerk_summary_enabled', True):
                 return
@@ -541,6 +549,8 @@ def schedule_clerk_summaries(app):
 
         # Confirmation emails fire at 8am daily
         def confirmation_job():
+            if _paused():
+                return
             conf_settings = _load_global()
             if not conf_settings.get('confirmation_enabled', False):
                 return
@@ -563,6 +573,8 @@ def schedule_clerk_summaries(app):
         # Daily invoice run: generates and sends invoices for clients switched on in Settings > Billing.
         # Does nothing for a client until invoicing is on and a start date is set.
         def invoice_job():
+            if _paused():
+                return
             with app.app_context():
                 try:
                     from services import billing, invoicing
@@ -585,6 +597,8 @@ def schedule_clerk_summaries(app):
         # Per-client pre-inspection emails (replaces the Apps Script's sendPreInspectionEmails).
         # Does nothing for a client until its pre-inspection emails are on and a start date is set.
         def pre_inspection_job():
+            if _paused():
+                return
             with app.app_context():
                 try:
                     from services import pre_inspection
@@ -636,6 +650,25 @@ def schedule_clerk_summaries(app):
                     print(f'[cleanup] transient template purge error: {e}')
 
         scheduler.add_job(_cleanup_job, CronTrigger(hour=3, minute=0, timezone='Europe/London'))
+
+        # Link to the InspectPro Platform. Does nothing unless PLATFORM_URL and PLATFORM_SECRET are set.
+        from services import platform as _platform_link
+        if _platform_link.is_linked():
+            from datetime import date as _date, datetime as _dt, timedelta as _td, timezone as _tz
+
+            def _platform_sync_job():
+                # fetch the latest settings (suspension, plan, rates), then report today's usage so the dashboard is live
+                with app.app_context():
+                    _platform_link.refresh()
+                    _platform_link.push_usage(_dt.now(_tz.utc).date())
+
+            def _platform_usage_job():
+                with app.app_context():
+                    _platform_link.push_usage(_dt.now(_tz.utc).date() - _td(days=1))     # yesterday, now complete
+
+            scheduler.add_job(_platform_sync_job, IntervalTrigger(minutes=5), next_run_time=_dt.now(_tz.utc))
+            scheduler.add_job(_platform_usage_job, CronTrigger(hour=1, minute=10, timezone='Europe/London'))
+            print('[platform] linked to the InspectPro Platform: syncing every 5 minutes')
 
         scheduler.start()
         print(f'[email] clerk summary scheduler started — fires at {hour:02d}:{minute:02d} Europe/London')

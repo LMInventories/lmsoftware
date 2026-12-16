@@ -187,11 +187,10 @@ function exportCsv() {
       <div class="fin-card">
         <div class="fin-label">Owed to clerks</div>
         <table class="fin-mini">
-          <tr v-for="c in summary.clerks" :key="c.clerk">
+          <tr v-for="c in summary.clerks.filter(x => !x.unassigned)" :key="c.clerk">
             <td>{{ c.clerk }}</td><td>{{ c.jobs }} jobs</td>
             <td class="num">{{ money(c.owed) }}<span v-if="c.no_rate" class="fin-warn" title="Some jobs have no fee yet"> *</span></td>
           </tr>
-          <tr class="fin-office"><td colspan="2">Office fees</td><td class="num">{{ money(summary.office_fees_owed) }}</td></tr>
         </table>
       </div>
       <div class="fin-card">
@@ -204,14 +203,6 @@ function exportCsv() {
         <table class="fin-mini">
           <tr v-for="y in summary.years" :key="y.year">
             <td>{{ y.year }}</td><td>{{ y.jobs }} jobs</td><td class="num">{{ money(y.earnings) }}</td>
-          </tr>
-        </table>
-      </div>
-      <div class="fin-card">
-        <div class="fin-label">By client</div>
-        <table class="fin-mini">
-          <tr v-for="c in summary.clients" :key="c.client">
-            <td>{{ c.client }}</td><td>{{ c.jobs }} jobs</td><td class="num">{{ c.avg_per_month }}/mo</td>
           </tr>
         </table>
       </div>
@@ -318,7 +309,6 @@ function exportCsv() {
 .fin-mini { width: 100%; font-size: var(--text-sm); border-collapse: collapse; }
 .fin-mini td { padding: 2px 0; color: var(--text-label); }
 .fin-mini td.num { text-align: right; color: var(--text); font-weight: 600; }
-.fin-office td { border-top: 1px solid var(--border-light); padding-top: 4px; }
 .fin-warn { color: var(--warning); }
 .fin-table td.pay { color: var(--text-muted); }
 

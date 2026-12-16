@@ -549,7 +549,8 @@ def summary():
             owed += fee
             owed_jobs += 1
             who = per_clerk.setdefault(row['clerk_id'], {'clerk': row['clerk'] or '(unassigned)', 'owed': 0.0,
-                                                          'office_fee': 0.0, 'jobs': 0, 'no_rate': 0})
+                                                          'office_fee': 0.0, 'jobs': 0, 'no_rate': 0,
+                                                          'unassigned': row['clerk_id'] is None})
             who['jobs'] += 1
             if row['clerk_pay'] is None:
                 who['no_rate'] += 1

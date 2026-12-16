@@ -105,3 +105,39 @@ def test_bad_address_is_rejected_before_sending(app):
     billing.seed_defaults()
     ok, err = mailer.send_mail('invoice', 'not-an-email', 'Hi', '<p>x</p>')
     assert ok is False and 'Invalid address' in err
+
+
+def _special(client_id, lines, applies_from=None):
+    from models import RateCard, RateCardLine
+    card = RateCard(name='special', kind='customer', is_default=False)
+    db.session.add(card)
+    db.session.flush()
+    for job, size, fee in lines:
+        db.session.add(RateCardLine(rate_card_id=card.id, job=job, size=size, fee=fee))
+    profile = billing.get_profile(client_id)
+    profile.rate_card_id = card.id
+    profile.special_rates_from = applies_from
+    db.session.commit()
+
+
+def test_special_rate_beats_standard_and_other_lines_fall_back(app):
+    billing.seed_defaults()
+    insp = _job(2, 'check_in')
+    _special(insp.property.client_id, [('Inventory & Check In', '2', 100)])
+    assert billing.fee_for_inspection(insp) == (Decimal('100.00'), 'rate_card')
+    other = _job(1, 'check_out', client_name='Other')
+    assert billing.fee_for_inspection(other) == (Decimal('110.00'), 'rate_card')   # untouched client
+    _special(insp.property.client_id, [('Inventory & Check In', '3', 150)])
+    assert billing.fee_for_inspection(insp) == (Decimal('130.00'), 'rate_card')    # no 2-bed special line: standard
+
+
+def test_special_rates_ignore_jobs_before_the_start_day(app):
+    billing.seed_defaults()
+    insp = _job(2, 'check_in')
+    insp.conduct_date = date(2026, 12, 1)
+    db.session.commit()
+    _special(insp.property.client_id, [('Inventory & Check In', '2', 100)], applies_from=date(2026, 12, 10))
+    assert billing.fee_for_inspection(insp) == (Decimal('130.00'), 'rate_card')
+    insp.conduct_date = date(2026, 12, 10)
+    db.session.commit()
+    assert billing.fee_for_inspection(insp) == (Decimal('100.00'), 'rate_card')

@@ -317,6 +317,11 @@ def _setup_database():
         _alter_column("client_billing_profiles.invoice_start_date",
                       "ALTER TABLE client_billing_profiles ADD COLUMN invoice_start_date DATE")
 
+    # client_billing_profiles.special_rates_from — day the client's special rates start applying
+    if not column_exists('client_billing_profiles', 'special_rates_from'):
+        _alter_column("client_billing_profiles.special_rates_from",
+                      "ALTER TABLE client_billing_profiles ADD COLUMN special_rates_from DATE")
+
     # client_billing_profiles.invoice_orientation — portrait/landscape override per client
     if not column_exists('client_billing_profiles', 'invoice_orientation'):
         _alter_column("client_billing_profiles.invoice_orientation",

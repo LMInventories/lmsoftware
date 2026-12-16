@@ -117,7 +117,7 @@ async function remove(r) {
 
 <template>
   <div class="cp">
-    <h2>Clerk pay</h2>
+    <h2 class="set-banner">Clerk pay</h2>
     <p class="hint">
       Manage what each role or person is paid for a job. Set a rate for everyone, for a role, or for one person,
       and narrow it by client, job type or bedrooms where you need to.

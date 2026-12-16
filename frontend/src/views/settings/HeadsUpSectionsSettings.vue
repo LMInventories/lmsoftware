@@ -228,7 +228,7 @@ onMounted(load)
 
     <div class="fs-header">
       <div>
-        <h2 class="fs-title">Heads-Up Report Sections</h2>
+        <h2 class="fs-title set-banner">Heads-Up Report Sections</h2>
         <p class="fs-subtitle">
           These sections appear on <strong>Heads-Up Reports</strong> only.
           Build Yes / No / N/A question sets that give agents an instant snapshot of a property's condition.

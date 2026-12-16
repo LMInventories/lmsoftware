@@ -197,7 +197,7 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
     <!-- Page title -->
     <div class="rs-title-row">
       <div>
-        <h2>Report Customisation</h2>
+        <h2 class="set-banner">Report Customisation</h2>
         <p class="rs-subtitle">Per-client branding, colours, orientation, and disclaimers.</p>
       </div>
     </div>

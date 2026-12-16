@@ -98,6 +98,10 @@ const active = computed(() => ALL.find(t => t.id === activeTab.value))
 
 .sv-picker { display: none; }
 
+/* Page titles and main section headings, the same banners as Billing & invoices */
+.sv-pane :deep(h2.set-banner) { padding: 9px 14px; border-radius: var(--radius-sm); background: var(--primary); color: #fff; font-size: var(--text-lg); }
+.sv-pane :deep(h3.set-sub) { padding: 6px 12px; border-left: 4px solid #6366f1; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: #eef2ff; color: #3730a3; }
+
 .sv-pane { padding: var(--space-5) var(--space-6); min-height: 400px; min-width: 0; }
 
 @media (max-width: 768px) {

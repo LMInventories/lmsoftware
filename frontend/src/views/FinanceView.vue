@@ -187,11 +187,10 @@ function exportCsv() {
       <div class="fin-card">
         <div class="fin-label">Owed to clerks</div>
         <table class="fin-mini">
-          <tr v-for="c in summary.clerks" :key="c.clerk">
+          <tr v-for="c in summary.clerks.filter(x => !x.unassigned)" :key="c.clerk">
             <td>{{ c.clerk }}</td><td>{{ c.jobs }} jobs</td>
             <td class="num">{{ money(c.owed) }}<span v-if="c.no_rate" class="fin-warn" title="Some jobs have no fee yet"> *</span></td>
           </tr>
-          <tr class="fin-office"><td colspan="2">Office fees</td><td class="num">{{ money(summary.office_fees_owed) }}</td></tr>
         </table>
       </div>
       <div class="fin-card">
@@ -204,14 +203,6 @@ function exportCsv() {
         <table class="fin-mini">
           <tr v-for="y in summary.years" :key="y.year">
             <td>{{ y.year }}</td><td>{{ y.jobs }} jobs</td><td class="num">{{ money(y.earnings) }}</td>
-          </tr>
-        </table>
-      </div>
-      <div class="fin-card">
-        <div class="fin-label">By client</div>
-        <table class="fin-mini">
-          <tr v-for="c in summary.clients" :key="c.client">
-            <td>{{ c.client }}</td><td>{{ c.jobs }} jobs</td><td class="num">{{ c.avg_per_month }}/mo</td>
           </tr>
         </table>
       </div>
@@ -236,7 +227,7 @@ function exportCsv() {
       <table class="fin-table">
         <thead>
           <tr><th>Client</th><th>Clerk</th><th>Date</th><th>Ref</th><th>Address</th><th>Job</th><th>Size</th>
-              <th class="num">Fee</th><th class="num" title="What the clerk is paid under the clerk pay tariff">Clerk pay</th><th class="num">Typing</th><th class="c" title="Tick when the invoice has gone to the client (the sheet's Invoice Generated? column)">Invoice Sent</th><th>Invoice</th><th class="c">Paid</th></tr>
+              <th class="num">Fee</th><th class="num" title="What the clerk is paid under the clerk pay tariff">Clerk pay</th><th class="num">Typing</th><th>Invoice</th><th class="c" title="Tick when the invoice has gone to the client (the sheet's Invoice Generated? column)">Invoice Sent</th><th class="c">Paid</th></tr>
         </thead>
         <tbody>
           <tr v-if="loading"><td colspan="13" class="fin-empty">Loading…</td></tr>
@@ -262,21 +253,21 @@ function exportCsv() {
             <td class="num">
               <input class="amt" :value="r.typing_fee ?? ''" @change="editAmount(r, 'typing_fee', $event)" inputmode="decimal" />
             </td>
-            <td class="c">
-              <input type="checkbox" :checked="r.invoice_sent" :disabled="savingId === rowKey(r) || r.invoice_status === 'sent'"
-                     :title="r.invoice_status === 'sent' ? 'Sent by InspectPro' : 'Tick once the invoice has been sent'"
-                     :aria-label="`Invoice sent: ${r.address}`" @change="save(r, { invoice_sent: $event.target.checked })" />
-            </td>
             <td class="inv">
               <span v-if="r.invoice_status" :class="['pill', r.invoice_status]">{{ r.invoice_status }}</span>
               <template v-if="!r.history_id && r.invoice_status !== 'void'">
-                <button v-if="r.invoice_status !== 'sent'" class="mini send" :disabled="!invoiceDue(r) || busyInvoice === r.inspection_id"
-                        :title="invoiceDue(r) ? 'Create the invoice if needed, then email it to the client' : 'Available on the day of the job'"
+                <button v-if="r.invoice_status !== 'sent'" class="mini send" :disabled="!invoiceDue(r) || r.invoice_sent || busyInvoice === r.inspection_id"
+                        :title="r.invoice_sent ? 'Already sent. Untick Invoice Sent to send it again' : invoiceDue(r) ? 'Create the invoice if needed, then email it to the client' : 'Available on the day of the job'"
                         @click="invoiceAction(r, 'send')">Send</button>
                 <button class="mini" :disabled="!invoiceDue(r) || busyInvoice === r.inspection_id"
                         :title="invoiceDue(r) ? 'Download the invoice as a PDF' : 'Available on the day of the job'"
                         @click="download(r)">PDF</button>
               </template>
+            </td>
+            <td class="c">
+              <input type="checkbox" :checked="r.invoice_sent" :disabled="savingId === rowKey(r) || r.invoice_status === 'sent'"
+                     :title="r.invoice_status === 'sent' ? 'Sent by InspectPro' : 'Tick once the invoice has been sent'"
+                     :aria-label="`Invoice sent: ${r.address}`" @change="save(r, { invoice_sent: $event.target.checked })" />
             </td>
             <td class="c">
               <input type="checkbox" :checked="r.paid" :disabled="savingId === rowKey(r)"
@@ -318,7 +309,6 @@ function exportCsv() {
 .fin-mini { width: 100%; font-size: var(--text-sm); border-collapse: collapse; }
 .fin-mini td { padding: 2px 0; color: var(--text-label); }
 .fin-mini td.num { text-align: right; color: var(--text); font-weight: 600; }
-.fin-office td { border-top: 1px solid var(--border-light); padding-top: 4px; }
 .fin-warn { color: var(--warning); }
 .fin-table td.pay { color: var(--text-muted); }
 

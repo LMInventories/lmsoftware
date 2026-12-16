@@ -427,7 +427,8 @@ def due_actions(today: Optional[date] = None) -> list:
                 continue
             invoice = Invoice.query.filter_by(inspection_id=insp.id).first()
             if invoice is None:
-                actions.append({'action': 'generate', 'inspection': insp, 'date': when})
+                if when <= today:     # never before the day: a changed date or time would leave it wrong
+                    actions.append({'action': 'generate', 'inspection': insp, 'date': when})
             elif invoice.status == 'generated' and send_due:
                 actions.append({'action': 'send', 'inspection': insp, 'invoice': invoice, 'date': when})
             # a freshly generated invoice for a job that is already due also goes out this run:

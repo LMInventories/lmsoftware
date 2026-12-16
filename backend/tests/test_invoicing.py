@@ -153,20 +153,22 @@ def test_jobs_before_the_start_date_are_never_invoiced(setup):
     assert [r.split()[0] for r in result['generated']] == ['NEW'] and Invoice.query.count() == 1
 
 
-def test_run_generates_and_sends_due_jobs_once_and_holds_future_ones(setup):
+def test_run_creates_invoices_only_on_the_day_of_the_job_and_sends_them_once(setup):
     profile(setup)
     job(setup, '2026-12-10', 'PAST')
     job(setup, '2026-12-20', 'FUTURE')
     first = invoicing.run_daily(date(2026, 12, 15))
-    assert len(first['generated']) == 2 and [s.split()[0] for s in first['sent']] == ['PAST']
+    assert [g.split()[0] for g in first['generated']] == ['PAST'] and [s.split()[0] for s in first['sent']] == ['PAST']
     assert len(setup['sent']) == 1
-    assert Invoice.query.filter_by(number='FUTURE').one().status == 'generated'      # generated ahead, not sent
+    assert Invoice.query.filter_by(number='FUTURE').count() == 0          # nothing is made ahead of the day
 
     again = invoicing.run_daily(date(2026, 12, 15))
     assert again == {'generated': [], 'sent': [], 'failed': []} and len(setup['sent']) == 1   # no repeats
 
-    later = invoicing.run_daily(date(2026, 12, 20))
-    assert [s.split()[0] for s in later['sent']] == ['FUTURE']
+    eve = invoicing.run_daily(date(2026, 12, 19))
+    assert eve == {'generated': [], 'sent': [], 'failed': []}
+    later = invoicing.run_daily(date(2026, 12, 20))                         # the day itself: made and sent
+    assert [g.split()[0] for g in later['generated']] == ['FUTURE'] and [s.split()[0] for s in later['sent']] == ['FUTURE']
 
 
 def test_manual_send_rule_generates_but_never_auto_sends(setup):

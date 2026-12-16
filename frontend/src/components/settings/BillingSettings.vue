@@ -150,7 +150,7 @@ async function saveCard() {
           <label>Pre-inspection emails go out at<input v-model="settings.pre_inspection_run_time" placeholder="08:00" /></label>
         </div>
 
-        <h3 class="sub inv">Job wording on invoices</h3>
+        <h3>Job wording on invoices</h3>
         <div class="grid">
           <label v-for="l in jobLabels" :key="l.job">{{ l.job }}<input v-model="l.wording" /></label>
         </div>
@@ -175,7 +175,7 @@ async function saveCard() {
             </span>
           </button>
           <div v-if="c.open" class="cl-body">
-            <h3 class="sub inv">Invoices</h3>
+            <h3>Invoices</h3>
             <label class="check"><input type="checkbox" v-model="c.draft.invoice_enabled" /> Create and send invoices to this client from InspectPro</label>
             <div class="grid">
               <label>Start invoicing from
@@ -212,7 +212,7 @@ async function saveCard() {
             <label class="check"><input type="checkbox" v-model="c.draft.save_to_drive" /> Save invoices to Google Drive (when Google is connected)</label>
             <label v-if="c.draft.save_to_drive" class="inline">Drive folder<input v-model="c.draft.drive_folder_name" placeholder="Invoices" /></label>
 
-            <h3 class="sub pre">Pre-inspection emails</h3>
+            <h3>Pre-inspection emails</h3>
             <label class="check"><input type="checkbox" v-model="c.draft.pre_inspection_enabled" /> Send a confirmation email before each inspection</label>
             <div class="grid">
               <label class="wide">Pre-inspection email addresses<input v-model="c.draft.pre_inspection_recipients" /></label>
@@ -229,7 +229,7 @@ async function saveCard() {
             <label class="inline">Send from (optional)<input v-model="c.draft.from_override" placeholder="L&M Inventories &lt;info@…&gt;" /></label>
             <div><button class="btn" @click="saveClient(c)">Save {{ c.client_name }}</button></div>
 
-            <h3 class="sub rates-h">Special rates</h3>
+            <h3>Special rates</h3>
             <p class="hint">Fees for this client that differ from the standard rates. Leave a cell blank to use the standard rate (shown faintly). Uplift % is still added on top.</p>
             <template v-if="c.special">
               <div class="tablewrap">
@@ -255,7 +255,7 @@ async function saveCard() {
               <div><button class="btn" :disabled="!c.special.dirty" @click="saveSpecial(c)">Save {{ c.client_name }} rates</button></div>
             </template>
 
-            <h3 class="sub test">Send a test</h3>
+            <h3>Send a test</h3>
             <p class="hint">Sends this client's invoice and pre-inspection email, on a made-up job, to the address below only. Nothing goes to the client and no invoice is created. It uses the saved settings, so save first. Test emails are sent for real even while dry-run is on.</p>
             <div class="test-row">
               <input v-model="testTo" :placeholder="settings.invoice_email || 'you@example.com'" />
@@ -296,13 +296,8 @@ async function saveCard() {
 
 <style scoped>
 .bs-sec { margin-bottom: var(--space-6); }
-h2 { font-size: var(--text-lg); font-weight: 700; margin: 0 0 var(--space-3); padding: 9px 14px; border-radius: var(--radius-sm); background: var(--primary); color: #fff; }
+h2 { font-size: var(--text-lg); font-weight: 700; margin: 0 0 4px; color: var(--text); }
 h3 { font-size: var(--text-base); font-weight: 600; margin: var(--space-4) 0 var(--space-2); color: var(--text); }
-h3.sub { padding: 6px 12px; border-left: 4px solid var(--c); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--bg); color: var(--ink); }
-h3.inv { --c: #6366f1; --bg: #eef2ff; --ink: #3730a3; }
-h3.pre { --c: #0d9488; --bg: #f0fdfa; --ink: #115e59; }
-h3.rates-h { --c: #d97706; --bg: #fffbeb; --ink: #92400e; }
-h3.test { --c: #64748b; --bg: #f1f5f9; --ink: #334155; }
 .hint { color: var(--text-muted); font-size: var(--text-sm); margin: 0 0 var(--space-3); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
 .grid .wide { grid-column: 1 / -1; }

@@ -93,16 +93,26 @@ const editAmount = (row, field, event) => {
 
 function say(text) { notice.value = text; setTimeout(() => { if (notice.value === text) notice.value = '' }, 8000) }
 
+// Create the job's invoice if it has none yet (safe to repeat: an existing invoice is returned as it is)
+async function ensureInvoice(row) {
+  if (row.invoice_status) return
+  const res = await api.generateInvoice(row.inspection_id)
+  row.invoice_status = res.data.status
+  if (res.data.warnings?.length) say(res.data.warnings.join(' '))
+}
+
+// Invoices exist from the day of the job; before that the buttons show but are switched off
+const invoiceDue = row => !!row.date && row.date.slice(0, 10) <= today
+
 async function invoiceAction(row, action) {
   busyInvoice.value = row.inspection_id
   error.value = ''
   try {
     if (action === 'create') {
-      const res = await api.generateInvoice(row.inspection_id)
-      row.invoice_status = res.data.status
-      if (res.data.warnings?.length) say(res.data.warnings.join(' '))
+      await ensureInvoice(row)
     } else if (action === 'send') {
-      if (!window.confirm(`Email the invoice for ${row.address} to the client now?`)) return
+      if (!window.confirm(`${row.invoice_status ? '' : 'Create the invoice and '}email the invoice for ${row.address} to the client now?`)) return
+      await ensureInvoice(row)
       const res = await api.sendInvoice(row.inspection_id)
       row.invoice_status = res.data.status
       if (res.data.status === 'sent') row.invoice_sent = true
@@ -117,6 +127,7 @@ async function invoiceAction(row, action) {
 
 async function download(row, kind = 'pdf') {
   try {
+    await ensureInvoice(row)
     const res = await api.downloadInvoice(row.inspection_id, kind)
     const match = /filename="([^"]+)"/.exec(res.headers['content-disposition'] || '')
     const a = document.createElement('a')
@@ -125,7 +136,7 @@ async function download(row, kind = 'pdf') {
     a.click()
     URL.revokeObjectURL(a.href)
   } catch (e) {
-    error.value = 'Could not download that invoice.'
+    error.value = e.response?.data?.error || 'Could not download that invoice.'
   }
 }
 
@@ -258,8 +269,14 @@ function exportCsv() {
             </td>
             <td class="inv">
               <span v-if="r.invoice_status" :class="['pill', r.invoice_status]">{{ r.invoice_status }}</span>
-              <button v-if="r.invoice_status === 'generated'" class="mini" :disabled="busyInvoice === r.inspection_id" @click="invoiceAction(r, 'send')">Send</button>
-              <button v-if="r.invoice_status && r.invoice_status !== 'void'" class="mini" @click="download(r)">PDF</button>
+              <template v-if="!r.history_id && r.invoice_status !== 'void'">
+                <button v-if="r.invoice_status !== 'sent'" class="mini send" :disabled="!invoiceDue(r) || busyInvoice === r.inspection_id"
+                        :title="invoiceDue(r) ? 'Create the invoice if needed, then email it to the client' : 'Available on the day of the job'"
+                        @click="invoiceAction(r, 'send')">Send</button>
+                <button class="mini" :disabled="!invoiceDue(r) || busyInvoice === r.inspection_id"
+                        :title="invoiceDue(r) ? 'Download the invoice as a PDF' : 'Available on the day of the job'"
+                        @click="download(r)">PDF</button>
+              </template>
             </td>
             <td class="c">
               <input type="checkbox" :checked="r.paid" :disabled="savingId === rowKey(r)"
@@ -288,7 +305,8 @@ function exportCsv() {
 .pill.sent { background: var(--success-soft); color: var(--success); }
 .pill.generated { background: var(--warning-soft); color: #b45309; }
 .mini { padding: 2px 8px; margin-right: 3px; border: 1px solid var(--border-input); border-radius: var(--radius-sm); background: #fff; font: inherit; font-size: var(--text-xs); cursor: pointer; }
-.mini:disabled { opacity: .5; }
+.mini:disabled { opacity: .4; cursor: default; }
+.mini.send { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
 .fin-btn:disabled { opacity: .5; cursor: default; }
 .fin-error { background: var(--danger-soft); color: var(--danger); padding: 10px 14px; border-radius: var(--radius-sm); margin-bottom: var(--space-3); font-size: var(--text-sm); }
 

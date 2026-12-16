@@ -26,7 +26,7 @@ billing_bp = Blueprint('billing', __name__)
 
 _FORMATS = ('pdf', 'xlsx', 'both')
 _ORIENTATIONS = ('portrait', 'landscape')
-_SEND_RULES = ('same_day', 'manual')
+_SEND_RULES = ('same_day', 'manual') + tuple(f'after_{n}' for n in range(1, 8))
 
 def _sheet_name(client) -> str:
     """The name the sheet and script use for this client (same mapping the Sheets sync writes)."""

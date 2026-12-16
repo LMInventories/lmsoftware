@@ -18,7 +18,7 @@ from __future__ import annotations
 import html
 import io
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
@@ -395,6 +395,16 @@ def send_invoice(invoice):
 
 # ── Daily run ────────────────────────────────────────────────────────────────
 
+def send_delay(profile) -> Optional[int]:
+    """Days after the job an invoice goes out automatically: 0 = the day itself, None = only when sent by hand."""
+    rule = profile.invoice_send_rule if profile else 'manual'
+    if rule == 'same_day':
+        return 0
+    if rule and rule.startswith('after_') and rule[6:].isdigit():
+        return int(rule[6:])
+    return None
+
+
 def _live_clients():
     from models import ClientBillingProfile
     return [p for p in ClientBillingProfile.query.filter_by(invoice_enabled=True).all() if p.invoice_start_date]
@@ -409,17 +419,20 @@ def due_actions(today: Optional[date] = None) -> list:
         jobs = (billing.light(Inspection.query).join(Property, Inspection.property_id == Property.id)
                 .filter(Property.client_id == profile.client_id, Inspection.pdf_import.is_(False),
                         Inspection.inspection_type != 'heads_up').all())
+        delay = send_delay(profile)
         for insp in jobs:
             when = _job_date(insp)
+            send_due = delay is not None and when is not None and when + timedelta(days=delay) <= today
             if when is None or when < profile.invoice_start_date or not (insp.reference_number or '').strip() or billing.is_backdated(insp):
                 continue
             invoice = Invoice.query.filter_by(inspection_id=insp.id).first()
             if invoice is None:
-                actions.append({'action': 'generate', 'inspection': insp, 'date': when})
-            elif invoice.status == 'generated' and profile.invoice_send_rule == 'same_day' and when <= today:
+                if when <= today:     # never before the day: a changed date or time would leave it wrong
+                    actions.append({'action': 'generate', 'inspection': insp, 'date': when})
+            elif invoice.status == 'generated' and send_due:
                 actions.append({'action': 'send', 'inspection': insp, 'invoice': invoice, 'date': when})
             # a freshly generated invoice for a job that is already due also goes out this run:
-            if invoice is None and profile.invoice_send_rule == 'same_day' and when <= today:
+            if invoice is None and send_due:
                 actions.append({'action': 'send', 'inspection': insp, 'invoice': None, 'date': when})
     return actions
 

@@ -953,7 +953,7 @@ class ClientBillingProfile(db.Model):
     uplift_pct              = db.Column(db.Numeric(6, 2), default=0, nullable=False)    # e.g. 10 = +10%
     invoice_orientation     = db.Column(db.String(10))  # portrait | landscape; blank = the billing default
     invoice_recipients      = db.Column(db.Text)      # comma-separated addresses
-    invoice_send_rule       = db.Column(db.String(10), default='same_day', nullable=False)  # same_day | manual
+    invoice_send_rule       = db.Column(db.String(10), default='same_day', nullable=False)  # same_day | after_1..after_7 (days after the job) | manual
     invoice_subject         = db.Column(db.String(255))
     invoice_body            = db.Column(db.Text)
     credit_note_enabled     = db.Column(db.Boolean, default=False, nullable=False)

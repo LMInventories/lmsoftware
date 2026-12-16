@@ -197,7 +197,9 @@ async function saveCard() {
               <label>Uplift %<input v-model.number="c.draft.uplift_pct" type="number" min="0" max="100" step="0.5" /></label>
               <label>Send
                 <select v-model="c.draft.invoice_send_rule">
-                  <option value="same_day">On the day of the job</option><option value="manual">Only when I send it</option>
+                  <option value="same_day">On the day of the job</option>
+                  <option v-for="n in 7" :key="n" :value="'after_' + n">{{ n }} day{{ n > 1 ? 's' : '' }} after the job</option>
+                  <option value="manual">Only when I send it</option>
                 </select>
               </label>
               <label>BCC<input v-model="c.draft.bcc" /></label>

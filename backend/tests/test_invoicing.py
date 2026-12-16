@@ -370,3 +370,25 @@ def test_invoice_email_is_branded_with_an_inline_logo(setup):
 
 def profile_of(world):
     return ClientBillingProfile.query.filter_by(client_id=world['client'].id).first()
+
+
+def test_delayed_send_rule_holds_the_email_until_n_days_after_the_job(setup):
+    profile(setup, invoice_send_rule='after_3')
+    job(setup, '2026-12-10')
+    early = invoicing.run_daily(date(2026, 12, 12))            # 2 days after: made, not sent
+    assert len(early['generated']) == 1 and early['sent'] == [] and setup['sent'] == []
+    due = invoicing.run_daily(date(2026, 12, 13))              # 3 days after: sent
+    assert len(due['sent']) == 1 and len(setup['sent']) == 1
+    assert invoicing.run_daily(date(2026, 12, 14))['sent'] == []   # never twice
+
+
+def test_delayed_rule_sends_a_new_invoice_straight_away_once_the_delay_has_passed(setup):
+    profile(setup, invoice_send_rule='after_7')
+    job(setup, '2026-12-01')
+    result = invoicing.run_daily(date(2026, 12, 15))           # first seen late: made and sent in one run
+    assert len(result['generated']) == 1 and len(result['sent']) == 1
+
+
+def test_send_delay_values(app):
+    from types import SimpleNamespace as P
+    assert [invoicing.send_delay(P(invoice_send_rule=r)) for r in ('same_day', 'after_1', 'after_7', 'manual', 'junk')] == [0, 1, 7, None, None]

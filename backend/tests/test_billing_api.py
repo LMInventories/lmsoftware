@@ -306,3 +306,11 @@ def test_bad_special_rates_are_refused(setup, bad):
 def test_clerk_cannot_see_special_rates(setup):
     http, h = setup['http'], setup['headers'](setup['clerk'])
     assert http.get(f"/api/billing/rate-card/client/{setup['client'].id}", headers=h).status_code == 403
+
+
+@pytest.mark.parametrize('rule,ok', [('same_day', True), ('after_1', True), ('after_7', True), ('manual', True),
+                                      ('after_0', False), ('after_8', False)])
+def test_send_rule_choices(setup, rule, ok):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    res = http.put(f"/api/billing/profiles/{setup['client'].id}", headers=h, json={'invoice_send_rule': rule})
+    assert (res.status_code == 200) is ok

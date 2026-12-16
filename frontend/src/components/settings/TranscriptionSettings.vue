@@ -127,6 +127,12 @@ onMounted(() => { checkApiKeys(); loadUsage() })
       <div v-if="usageLoading" class="usage-loading">Loading usage data…</div>
 
       <div v-else-if="usage">
+        <!-- This company's rate, set by InspectPro (only when linked to the platform) -->
+        <div v-if="usage.billing" class="billing-panel">
+          <div><span class="billing-label">Your rate</span><strong>{{ formatGBP(usage.billing.rate_per_min_gbp) }}</strong> per minute of audio, charged pro rata</div>
+          <div><span class="billing-label">Billed this period</span><strong>{{ formatGBP(usage.billing.billed_gbp) }}</strong> for {{ usage.audio_minutes }} mins<span v-if="usage.billing.plan"> · {{ usage.billing.plan }} plan</span></div>
+        </div>
+
         <!-- Summary cards -->
         <div class="cost-cards">
           <div class="cost-card total">
@@ -342,6 +348,8 @@ onMounted(() => { checkApiKeys(); loadUsage() })
 .usage-loading { color: #64748b; font-size: 14px; padding: 20px 0; text-align: center; }
 .usage-empty { color: #94a3b8; font-size: 13px; padding: 16px 0; text-align: center; }
 
+.billing-panel { display: flex; gap: 32px; flex-wrap: wrap; background: #eef2ff; border-left: 4px solid #6366f1; border-radius: 0 8px 8px 0; padding: 12px 16px; margin-bottom: 16px; font-size: 14px; color: #3730a3; }
+.billing-label { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; opacity: .7; }
 .cost-cards { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
 .cost-card { flex: 1; min-width: 160px; border-radius: 8px; padding: 16px 20px; display: flex; flex-direction: column; gap: 4px; }
 .cost-card.total   { background: #1e293b; }

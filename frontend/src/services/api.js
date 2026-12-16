@@ -51,6 +51,13 @@ http.interceptors.response.use(
     const status = error.response?.status
     const originalRequest = error.config
 
+    // InspectPro has switched this company's access off: sign out and say why (shown on the login page)
+    if (status === 403 && error.response?.data?.code === 'account_suspended') {
+      if (window.location.pathname !== '/login') sessionStorage.setItem('suspended_msg', error.response.data.error || '')
+      _clearSession()
+      return Promise.reject(error)
+    }
+
     if (status === 401) {
       // Never retry the refresh endpoint itself — that would loop infinitely.
       if (originalRequest.url?.includes('/api/auth/refresh')) {

@@ -180,6 +180,20 @@ def create_app():
     app.register_blueprint(floorplan_manual_bp, url_prefix='/api/floorplan-manual')
     app.register_blueprint(availability_bp,    url_prefix="/api/availability")
 
+    from routes.platform_link import platform_link_bp
+    app.register_blueprint(platform_link_bp,   url_prefix='/api/platform')
+
+    # The InspectPro Platform can switch a company off or AI off. Dormant unless the server is linked to it
+    # (PLATFORM_URL + PLATFORM_SECRET), and it only reads saved settings, so it never slows a request or breaks
+    # when the Platform is unreachable.
+    from flask import jsonify, request as _request
+    from services import platform as _platform
+
+    @app.before_request
+    def _platform_gate():
+        refusal = _platform.gate(_request.method, _request.path)
+        return (jsonify(refusal[0]), refusal[1]) if refusal else None
+
     # Optional blueprints — register only if the file exists
     _optional = [
         ('routes.system_settings', 'system_settings_bp', '/api/system-settings'),

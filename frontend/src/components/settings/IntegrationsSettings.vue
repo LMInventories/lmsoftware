@@ -668,7 +668,7 @@ function handleConnect(integration) {
     <!-- Header -->
     <div class="section-header">
       <div>
-        <h2>Integrations</h2>
+        <h2 class="set-banner">Integrations</h2>
         <p class="section-sub">Connect InspectPro to the tools your team already uses. Free connections are available for the apps below — more coming soon.</p>
       </div>
     </div>
@@ -682,7 +682,7 @@ function handleConnect(integration) {
       :open="sec.collapsible ? sec.open : undefined"
     >
     <summary v-if="sec.collapsible" class="int-summary">{{ sec.title }} <span class="int-summary-count">{{ sec.items.length }}</span></summary>
-    <h3 v-else class="int-section-title">{{ sec.title }}</h3>
+    <h3 v-else class="int-section-title set-sub">{{ sec.title }}</h3>
     <div v-for="cat in (sec.collapsible ? categoriesOf(sec.items) : ['all'])" :key="cat" class="category-block">
       <h3 v-if="sec.collapsible" class="category-title">{{ cat }}</h3>
       <div class="cards-grid">

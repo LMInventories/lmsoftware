@@ -243,7 +243,7 @@ onMounted(load)
     <!-- ── Header ─────────────────────────────────────────────────────────── -->
     <div class="fs-header">
       <div>
-        <h2 class="fs-title">Fixed Sections</h2>
+        <h2 class="fs-title set-banner">Fixed Sections</h2>
         <p class="fs-subtitle">
           These sections appear on <strong>every</strong> inspection report.
           Configure columns per section, then add rows (items) for each.

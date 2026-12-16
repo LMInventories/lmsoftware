@@ -65,7 +65,7 @@ onMounted(() => { checkApiKeys(); loadUsage() })
 
 <template>
   <div class="settings-section">
-    <h2>Transcription Settings</h2>
+    <h2 class="set-banner">Transcription Settings</h2>
     <p class="section-description">
       Configure AI and human typist settings. The AI Typist uses OpenAI Whisper for transcription
       and Claude for intelligent report filling.
@@ -73,7 +73,7 @@ onMounted(() => { checkApiKeys(); loadUsage() })
 
     <!-- API Key Status -->
     <div class="api-status-panel">
-      <h3>AI Service Status</h3>
+      <h3 class="set-sub">AI Service Status</h3>
       <div class="api-status-grid">
         <div class="api-status-item" :class="apiStatus.openai">
           <span class="api-status-icon">
@@ -112,7 +112,7 @@ onMounted(() => { checkApiKeys(); loadUsage() })
     <!-- Usage & Cost Tracker -->
     <div class="usage-panel">
       <div class="usage-header">
-        <h3>Usage &amp; Cost Estimate</h3>
+        <h3 class="set-sub">Usage &amp; Cost Estimate</h3>
         <div class="usage-period">
           <label>Period:</label>
           <select v-model="usagePeriod" @change="loadUsage" class="period-select">
@@ -269,7 +269,7 @@ onMounted(() => { checkApiKeys(); loadUsage() })
 
     <!-- How AI Typist works -->
     <div class="info-panel">
-      <h3>How AI Typist works</h3>
+      <h3 class="set-sub">How AI Typist works</h3>
       <div class="info-flow">
         <div class="flow-step">
           <span class="flow-num">1</span>
@@ -290,7 +290,7 @@ onMounted(() => { checkApiKeys(); loadUsage() })
 
     <!-- Human typist settings -->
     <div class="form-section">
-      <h3>Human Typist Settings</h3>
+      <h3 class="set-sub">Human Typist Settings</h3>
       <div class="form-group">
         <label>Default Turnaround Time</label>
         <select v-model="settings.turnaroundTime" class="input-field">

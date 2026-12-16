@@ -109,7 +109,7 @@ onMounted(fetchTemplates)
   <div class="settings-section">
     <div class="section-header">
       <div>
-        <h2>Inspection Templates</h2>
+        <h2 class="set-banner">Inspection Templates</h2>
         <p class="section-description">
           Create and manage templates for different inspection types.
         </p>

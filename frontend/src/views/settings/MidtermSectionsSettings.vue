@@ -345,7 +345,7 @@ onMounted(load)
     <!-- ── Header ─────────────────────────────────────────────────────────── -->
     <div class="fs-header">
       <div>
-        <h2 class="fs-title">Midterm Sections</h2>
+        <h2 class="fs-title set-banner">Midterm Sections</h2>
         <p class="fs-subtitle">
           These sections appear on <strong>Midterm Inspection</strong> reports only.
           Configure columns per section, then add rows (items) for each.

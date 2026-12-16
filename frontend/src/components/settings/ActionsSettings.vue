@@ -115,7 +115,7 @@ function removeResp(r) {
   <div class="actions-page">
 
     <div class="page-intro">
-      <h2>Actions &amp; Liabilities</h2>
+      <h2 class="set-banner">Actions &amp; Liabilities</h2>
       <p>
         Define the action tags that can be assigned to items in Check Out reports,
         and the responsibility parties that can be held liable.
@@ -131,7 +131,7 @@ function removeResp(r) {
         <!-- ── LEFT: Action types ───────────────────────────────────────── -->
         <section class="panel">
           <div class="panel-header">
-            <h3>Action Types</h3>
+            <h3 class="set-sub">Action Types</h3>
             <span class="panel-count">{{ actions.length }}</span>
           </div>
           <p class="panel-desc">
@@ -216,7 +216,7 @@ function removeResp(r) {
         <!-- ── RIGHT: Responsibilities ──────────────────────────────────── -->
         <section class="panel">
           <div class="panel-header">
-            <h3>Responsibility Parties</h3>
+            <h3 class="set-sub">Responsibility Parties</h3>
             <span class="panel-count">{{ responsibilities.length }}</span>
           </div>
           <p class="panel-desc">

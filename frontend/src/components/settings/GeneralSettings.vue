@@ -201,7 +201,7 @@ onMounted(fetchSettings)
   <div class="settings-section">
     <div class="section-header">
       <div>
-        <h2>Company Information</h2>
+        <h2 class="set-banner">Company Information</h2>
         <p class="section-description">
           These details appear on automated emails and will eventually be used as the default branding for your InspectPro instance.
         </p>

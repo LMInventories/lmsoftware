@@ -203,7 +203,7 @@ function insertPlaceholder(ph) {
 
 <template>
   <div class="settings-section">
-    <h2>Email Notifications</h2>
+    <h2 class="set-banner">Email Notifications</h2>
     <p class="section-description">
       Configure notification emails per client, set up clerk daily work summaries, and test your email connection.
     </p>
@@ -297,7 +297,7 @@ function insertPlaceholder(ph) {
     ═══════════════════════════════════════════════════════════════ -->
     <div v-if="activeTab === 'clerk'" class="tab-content">
       <div class="settings-card">
-        <h3>Daily Work Summary</h3>
+        <h3 class="set-sub">Daily Work Summary</h3>
         <p class="card-description">
           Each clerk receives an email at the configured time listing their inspections for the following day,
           including time, address, property details, client address, key collection/return, and any internal notes.
@@ -365,7 +365,7 @@ function insertPlaceholder(ph) {
     ═══════════════════════════════════════════════════════════════ -->
     <div v-if="activeTab === 'confirmation'" class="tab-content">
       <div class="settings-card">
-        <h3>Inspection Confirmation Emails</h3>
+        <h3 class="set-sub">Inspection Confirmation Emails</h3>
         <p class="card-description">
           Automatically email whoever holds the keys for each upcoming inspection,
           a set number of days beforehand. The recipient is determined by the

@@ -13,6 +13,9 @@ import FixedSectionsSettings   from './settings/FixedSectionsSettings.vue'
 import MidtermSectionsSettings from './settings/MidtermSectionsSettings.vue'
 import HeadsUpSectionsSettings from './settings/HeadsUpSectionsSettings.vue'
 
+// One colour per sidebar group, so the groups are easy to tell apart
+const GROUP_COLOURS = ['#6366f1', '#7c3aed', '#0d9488', '#b45309', '#be185d']
+
 const GROUPS = [
   { label: 'Company', tabs: [
     { id: 'general', label: 'General', component: GeneralSettings },
@@ -51,7 +54,7 @@ const active = computed(() => ALL.find(t => t.id === activeTab.value))
 
     <div class="sv-shell">
       <nav class="sv-rail" aria-label="Settings sections">
-        <div v-for="g in GROUPS" :key="g.label" class="sv-group">
+        <div v-for="(g, gi) in GROUPS" :key="g.label" class="sv-group" :style="{ '--g': GROUP_COLOURS[gi % GROUP_COLOURS.length] }">
           <div class="sv-group-label">{{ g.label }}</div>
           <button
             v-for="t in g.tabs" :key="t.id" type="button"
@@ -86,13 +89,18 @@ const active = computed(() => ALL.find(t => t.id === activeTab.value))
 
 .sv-rail { padding: var(--space-3) var(--space-2); border-right: 1px solid var(--border-light); background: var(--bg-subtle); display: flex; flex-direction: column; gap: var(--space-4); }
 .sv-group { display: flex; flex-direction: column; gap: 1px; }
-.sv-group-label { padding: 0 10px 4px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.sv-group > .sv-tab { margin-left: 4px; border-left: 2px solid var(--g); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.sv-group-label { padding: 6px 10px; margin-bottom: 4px; border-radius: var(--radius-sm); background: var(--g); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #fff; }
 .sv-tab { text-align: left; padding: 7px 10px; border: none; border-radius: var(--radius-sm); background: none; font: inherit; font-size: var(--text-sm); font-weight: 500; color: var(--text-label); cursor: pointer; }
 .sv-tab:hover { background: #fff; color: var(--text); }
 .sv-tab.on { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
 .sv-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 
 .sv-picker { display: none; }
+
+/* Page titles and main section headings, the same banners as Billing & invoices */
+.sv-pane :deep(h2.set-banner) { padding: 9px 14px; border-radius: var(--radius-sm); background: var(--primary); color: #fff; font-size: var(--text-lg); }
+.sv-pane :deep(h3.set-sub) { padding: 6px 12px; border-left: 4px solid #6366f1; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: #eef2ff; color: #3730a3; }
 
 .sv-pane { padding: var(--space-5) var(--space-6); min-height: 400px; min-width: 0; }
 

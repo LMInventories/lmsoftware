@@ -58,13 +58,41 @@ const tags = kind => (defaults.value?.[kind]?.placeholders || []).map(p => '{' +
 
 async function saveClient(c) {
   try {
-    const { client_id, bill_to, rate_card_id, ...fields } = c.draft
+    const { client_id, bill_to, rate_card_id, special_rates_from, ...fields } = c.draft
     const res = await api.saveBillingProfile(c.client_id, fields)
     c.profile = res.data
     c.draft = { ...BLANK, ...res.data }
     flash(`${c.client_name} saved`)
   } catch (e) { fail(e) }
 }
+
+// Special rates: each client's own fees. A blank cell uses the standard rate.
+async function toggleClient(c) {
+  c.open = !c.open
+  if (c.open && !c.special) {
+    try {
+      const r = await api.getClientRates(c.client_id)
+      c.special = { lines: r.data.lines, from: r.data.applies_from || '', dirty: false }
+    } catch (e) { fail(e) }
+  }
+}
+function specialAt(c, job, size) { return c.special?.lines.find(l => l.job === job && l.size === size) }
+function setSpecial(c, job, size, raw) {
+  const fee = raw === '' ? null : Number(raw)
+  const line = specialAt(c, job, size)
+  if (fee == null || Number.isNaN(fee)) { if (line) c.special.lines = c.special.lines.filter(l => l !== line) }
+  else if (line) line.fee = fee
+  else c.special.lines.push({ job, size, fee })
+  c.special.dirty = true
+}
+async function saveSpecial(c) {
+  try {
+    const r = await api.saveClientRates(c.client_id, { lines: c.special.lines, applies_from: c.special.from })
+    c.special = { lines: r.data.lines, from: r.data.applies_from || '', dirty: false }
+    flash(`${c.client_name} rates saved`)
+  } catch (e) { fail(e) }
+}
+const hasSpecial = c => !!c.special?.lines.length
 
 async function sendTest(c) {
   testing.value = c.client_id
@@ -122,7 +150,7 @@ async function saveCard() {
           <label>Pre-inspection emails go out at<input v-model="settings.pre_inspection_run_time" placeholder="08:00" /></label>
         </div>
 
-        <h3>Job wording on invoices</h3>
+        <h3 class="sub inv">Job wording on invoices</h3>
         <div class="grid">
           <label v-for="l in jobLabels" :key="l.job">{{ l.job }}<input v-model="l.wording" /></label>
         </div>
@@ -138,15 +166,16 @@ async function saveCard() {
         <h2>Clients</h2>
         <p class="hint">Who receives what, per client. Invoice and pre-inspection addresses are separate. Separate several addresses with commas.</p>
         <div v-for="c in clients" :key="c.client_id" class="cl">
-          <button class="cl-head" @click="c.open = !c.open" :aria-expanded="c.open">
+          <button class="cl-head" @click="toggleClient(c)" :aria-expanded="c.open">
             <span>{{ c.client_name }}</span>
             <span class="tags">
+              <span v-if="c.special ? hasSpecial(c) : c.profile?.rate_card_id" class="tag on">Special rates</span>
               <span :class="['tag', c.profile?.invoice_enabled && 'on']">Invoices {{ c.profile?.invoice_enabled ? 'on' : 'off' }}</span>
               <span :class="['tag', c.profile?.pre_inspection_enabled && 'on']">Pre-inspection {{ c.profile?.pre_inspection_enabled ? 'on' : 'off' }}</span>
             </span>
           </button>
           <div v-if="c.open" class="cl-body">
-            <h3>Invoices</h3>
+            <h3 class="sub inv">Invoices</h3>
             <label class="check"><input type="checkbox" v-model="c.draft.invoice_enabled" /> Create and send invoices to this client from InspectPro</label>
             <div class="grid">
               <label>Start invoicing from
@@ -183,7 +212,7 @@ async function saveCard() {
             <label class="check"><input type="checkbox" v-model="c.draft.save_to_drive" /> Save invoices to Google Drive (when Google is connected)</label>
             <label v-if="c.draft.save_to_drive" class="inline">Drive folder<input v-model="c.draft.drive_folder_name" placeholder="Invoices" /></label>
 
-            <h3>Pre-inspection emails</h3>
+            <h3 class="sub pre">Pre-inspection emails</h3>
             <label class="check"><input type="checkbox" v-model="c.draft.pre_inspection_enabled" /> Send a confirmation email before each inspection</label>
             <div class="grid">
               <label class="wide">Pre-inspection email addresses<input v-model="c.draft.pre_inspection_recipients" /></label>
@@ -200,7 +229,33 @@ async function saveCard() {
             <label class="inline">Send from (optional)<input v-model="c.draft.from_override" placeholder="L&M Inventories &lt;info@…&gt;" /></label>
             <div><button class="btn" @click="saveClient(c)">Save {{ c.client_name }}</button></div>
 
-            <h3>Send a test</h3>
+            <h3 class="sub rates-h">Special rates</h3>
+            <p class="hint">Fees for this client that differ from the standard rates. Leave a cell blank to use the standard rate (shown faintly). Uplift % is still added on top.</p>
+            <template v-if="c.special">
+              <div class="tablewrap">
+                <table class="rates">
+                  <thead><tr><th>Job</th><th v-for="s in sizes" :key="s">{{ s === 'Studio' ? 'Studio' : s + ' bed' }}</th></tr></thead>
+                  <tbody>
+                    <tr v-for="j in jobs" :key="j">
+                      <th>{{ j }}</th>
+                      <td v-for="s in sizes" :key="s">
+                        <input :value="specialAt(c, j, s)?.fee ?? ''" :placeholder="feeAt(j, s)?.fee ?? ''"
+                               @input="setSpecial(c, j, s, $event.target.value)" inputmode="decimal" :aria-label="`${c.client_name} ${j}, ${s}`" />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="grid">
+                <label v-if="hasSpecial(c)">Special rates apply to jobs from
+                  <input v-model="c.special.from" type="date" @input="c.special.dirty = true" />
+                </label>
+                <p v-if="hasSpecial(c)" class="hint wide">Jobs before this day keep the standard rate, so past totals in Finance don't change. Leave blank to apply to every job. A fee typed in on the Finance page always wins.</p>
+              </div>
+              <div><button class="btn" :disabled="!c.special.dirty" @click="saveSpecial(c)">Save {{ c.client_name }} rates</button></div>
+            </template>
+
+            <h3 class="sub test">Send a test</h3>
             <p class="hint">Sends this client's invoice and pre-inspection email, on a made-up job, to the address below only. Nothing goes to the client and no invoice is created. It uses the saved settings, so save first. Test emails are sent for real even while dry-run is on.</p>
             <div class="test-row">
               <input v-model="testTo" :placeholder="settings.invoice_email || 'you@example.com'" />
@@ -241,8 +296,13 @@ async function saveCard() {
 
 <style scoped>
 .bs-sec { margin-bottom: var(--space-6); }
-h2 { font-size: var(--text-lg); font-weight: 700; margin: 0 0 4px; color: var(--text); }
+h2 { font-size: var(--text-lg); font-weight: 700; margin: 0 0 var(--space-3); padding: 9px 14px; border-radius: var(--radius-sm); background: var(--primary); color: #fff; }
 h3 { font-size: var(--text-base); font-weight: 600; margin: var(--space-4) 0 var(--space-2); color: var(--text); }
+h3.sub { padding: 6px 12px; border-left: 4px solid var(--c); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--bg); color: var(--ink); }
+h3.inv { --c: #6366f1; --bg: #eef2ff; --ink: #3730a3; }
+h3.pre { --c: #0d9488; --bg: #f0fdfa; --ink: #115e59; }
+h3.rates-h { --c: #d97706; --bg: #fffbeb; --ink: #92400e; }
+h3.test { --c: #64748b; --bg: #f1f5f9; --ink: #334155; }
 .hint { color: var(--text-muted); font-size: var(--text-sm); margin: 0 0 var(--space-3); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
 .grid .wide { grid-column: 1 / -1; }

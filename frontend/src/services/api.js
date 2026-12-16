@@ -282,6 +282,8 @@ const api = {
   getEmailDefaults()                   { return http.get('/api/billing/email-defaults') },
   getRateCard()                        { return http.get('/api/billing/rate-card') },
   saveRateCard(lines)                  { return http.put('/api/billing/rate-card', { lines }) },
+  getClientRates(clientId)             { return http.get(`/api/billing/rate-card/client/${clientId}`) },
+  saveClientRates(clientId, data)      { return http.put(`/api/billing/rate-card/client/${clientId}`, data) },
   getFinanceLedger(params)             { return http.get('/api/billing/ledger', { params }) },
   getFinanceSummary()                  { return http.get('/api/billing/summary') },
   updateFinanceRow(id, data)           { return http.put(`/api/billing/ledger/${id}`, data) },

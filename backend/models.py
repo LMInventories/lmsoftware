@@ -971,7 +971,8 @@ class ClientBillingProfile(db.Model):
     bcc            = db.Column(db.String(255))
     from_override  = db.Column(db.String(255))
     bill_to        = db.Column(db.Text)               # JSON: name, address lines, email
-    rate_card_id   = db.Column(db.Integer, db.ForeignKey('rate_cards.id', ondelete='SET NULL'))
+    rate_card_id   = db.Column(db.Integer, db.ForeignKey('rate_cards.id', ondelete='SET NULL'))   # this client's special rates
+    special_rates_from = db.Column(db.Date)   # special rates only apply to jobs on or after this day; blank = all jobs
 
     client = db.relationship('Client', backref=db.backref('billing_profile', uselist=False, cascade='all, delete-orphan'))
 
@@ -1000,6 +1001,7 @@ class ClientBillingProfile(db.Model):
             'from_override':             self.from_override,
             'bill_to':                   json.loads(self.bill_to) if self.bill_to else None,
             'rate_card_id':              self.rate_card_id,
+            'special_rates_from':        self.special_rates_from.isoformat() if self.special_rates_from else None,
         }
 
 

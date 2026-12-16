@@ -171,6 +171,16 @@ def _clean_profile(data: dict):
         bill_to = data['bill_to']
         out['bill_to'] = json.dumps(bill_to) if isinstance(bill_to, dict) and bill_to else None
 
+    if 'special_rates_from' in data:
+        raw = data['special_rates_from']
+        if raw in (None, ''):
+            out['special_rates_from'] = None
+        else:
+            try:
+                out['special_rates_from'] = date.fromisoformat(str(raw)[:10])
+            except ValueError:
+                return None, 'special_rates_from must be a date (YYYY-MM-DD)'
+
     if 'rate_card_id' in data:
         card_id = data['rate_card_id']
         if card_id in (None, ''):
@@ -257,6 +267,79 @@ def put_rate_card():
             db.session.add(RateCardLine(rate_card_id=card.id, job=job, size=size, fee=fee))
     db.session.commit()
     return jsonify(_card_dict(card))
+
+
+def _special_card(profile):
+    """The client's own card, or None. The default card is never treated as a client's."""
+    card = db.session.get(RateCard, profile.rate_card_id) if profile.rate_card_id else None
+    return None if card is None or card.is_default else card
+
+
+@billing_bp.route('/rate-card/client/<int:client_id>', methods=['GET'])
+@jwt_required()
+@require_admin_or_manager
+def get_client_rates(client_id):
+    """The client's special rates: only the lines that differ from the standard card."""
+    Client.query.get_or_404(client_id)
+    profile = billing.get_profile(client_id)
+    card = _special_card(profile)
+    return jsonify({'client_id': client_id,
+                    'lines': _card_dict(card)['lines'] if card else [],
+                    'applies_from': profile.special_rates_from.isoformat() if profile.special_rates_from else None})
+
+
+@billing_bp.route('/rate-card/client/<int:client_id>', methods=['PUT'])
+@jwt_required()
+@require_admin_or_manager
+def put_client_rates(client_id):
+    """Replace the client's special rates: {lines: [{job, size, fee}], applies_from: 'YYYY-MM-DD' | ''}.
+
+    Any job and size not listed uses the standard rate. An empty list removes the special rates."""
+    client = Client.query.get_or_404(client_id)
+    data = request.get_json() or {}
+    lines = data.get('lines')
+    if not isinstance(lines, list):
+        return jsonify({'error': 'lines must be a list'}), 400
+
+    wanted = {}
+    for line in lines:
+        try:
+            job, size, fee = str(line['job']).strip(), str(line['size']).strip(), Decimal(str(line['fee']))
+        except (KeyError, InvalidOperation):
+            return jsonify({'error': 'each line needs a job, a size and a numeric fee'}), 400
+        if not job or not size or not fee.is_finite() or fee < 0:
+            return jsonify({'error': 'each line needs a job, a size and a fee of 0 or more'}), 400
+        wanted[(job, size)] = fee
+
+    changes, error = _clean_profile({'special_rates_from': data.get('applies_from')})
+    if error:
+        return jsonify({'error': error.replace('special_rates_from', 'applies_from')}), 400
+
+    profile = billing.get_profile(client_id)
+    card = _special_card(profile)
+    if not wanted:
+        if card is not None:
+            profile.rate_card_id = None
+            db.session.delete(card)
+        profile.special_rates_from = None
+    else:
+        if card is None:
+            card = RateCard(name=f'{client.name} special rates', kind='customer', is_default=False)
+            db.session.add(card)
+            db.session.flush()
+            profile.rate_card_id = card.id
+        existing = {(l.job, l.size): l for l in card.lines}
+        for key, line in existing.items():
+            if key not in wanted:
+                db.session.delete(line)
+        for (job, size), fee in wanted.items():
+            if (job, size) in existing:
+                existing[(job, size)].fee = fee
+            else:
+                db.session.add(RateCardLine(rate_card_id=card.id, job=job, size=size, fee=fee))
+        profile.special_rates_from = changes['special_rates_from']
+    db.session.commit()
+    return get_client_rates(client_id)
 
 
 # ── One-off import ───────────────────────────────────────────────────────────

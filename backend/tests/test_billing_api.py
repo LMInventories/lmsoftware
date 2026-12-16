@@ -269,3 +269,40 @@ def test_a_job_can_be_taken_out_of_finance_as_a_test(app, world):
     assert http.get('/api/billing/summary', headers=h).get_json()['years'] == []
     http.put(f'/api/billing/ledger/{insp.id}', json={'excluded': False}, headers=h)
     assert len(http.get('/api/billing/ledger', headers=h).get_json()) == 1
+
+
+def test_client_special_rates_round_trip_and_clear(setup):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    cid = setup['client'].id
+    url = f'/api/billing/rate-card/client/{cid}'
+    assert http.get(url, headers=h).get_json() == {'client_id': cid, 'lines': [], 'applies_from': None}
+
+    res = http.put(url, headers=h, json={'lines': [{'job': 'Inventory & Check In', 'size': '2', 'fee': '99.5'}],
+                                          'applies_from': '2027-01-01'})
+    assert res.status_code == 200
+    assert res.get_json()['lines'] == [{'job': 'Inventory & Check In', 'size': '2', 'fee': 99.5}]
+    assert res.get_json()['applies_from'] == '2027-01-01'
+    assert http.get(f'/api/billing/profiles/{cid}', headers=h).get_json()['special_rates_from'] == '2027-01-01'
+
+    # the standard card is never touched by editing a client's rates
+    std = http.get('/api/billing/rate-card', headers=h).get_json()['lines']
+    assert not any(l['fee'] == 99.5 for l in std)
+
+    cleared = http.put(url, headers=h, json={'lines': []}).get_json()
+    assert cleared == {'client_id': cid, 'lines': [], 'applies_from': None}
+    assert http.get(f'/api/billing/profiles/{cid}', headers=h).get_json()['rate_card_id'] is None
+
+
+@pytest.mark.parametrize('bad', [
+    {'lines': 'x'}, {'lines': [{'job': 'a', 'size': '1', 'fee': 'ten'}]},
+    {'lines': [{'job': 'a', 'size': '1', 'fee': -5}]}, {'lines': [{'job': 'a', 'size': '1', 'fee': 'NaN'}]},
+    {'lines': [{'job': 'a', 'size': '1', 'fee': 5}], 'applies_from': 'soon'},
+])
+def test_bad_special_rates_are_refused(setup, bad):
+    http, h = setup['http'], setup['headers'](setup['manager'])
+    assert http.put(f"/api/billing/rate-card/client/{setup['client'].id}", headers=h, json=bad).status_code == 400
+
+
+def test_clerk_cannot_see_special_rates(setup):
+    http, h = setup['http'], setup['headers'](setup['clerk'])
+    assert http.get(f"/api/billing/rate-card/client/{setup['client'].id}", headers=h).status_code == 403

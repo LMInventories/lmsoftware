@@ -193,6 +193,11 @@ def fee_for_inspection(inspection, *, bills=None, default=_UNSET) -> tuple[Optio
     client = prop.client if prop else None
     profile = client.billing_profile if client else None
     card = db.session.get(RateCard, profile.rate_card_id) if profile and profile.rate_card_id else None
+    if card is not None and profile.special_rates_from:
+        when = inspection.conduct_date or inspection.scheduled_date
+        when = when.date() if hasattr(when, 'hour') else when
+        if when is None or when < profile.special_rates_from:
+            card = None          # a job before the special rates began keeps the standard fee
 
     job = _job_for(inspection.inspection_type, inspection)
     size = size_key(prop.bedrooms if prop else None)

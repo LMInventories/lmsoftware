@@ -12,6 +12,7 @@ const error = ref('')
 const WHERE = {
   company:    { path: '/settings', tab: 'general',  button: 'Open company settings' },
   billing:    { path: '/settings', tab: 'billing',  button: 'Open billing settings' },
+  report_types: { path: '/settings', tab: 'report-types', button: 'Add report types' },
   fees:       { path: '/settings', tab: 'billing',  button: 'Set your fees' },
   template:   { path: '/settings/templates/new',    button: 'Create a template' },
   team:       { path: '/users',                     button: 'Open users' },

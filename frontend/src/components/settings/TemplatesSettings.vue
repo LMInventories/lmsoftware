@@ -114,16 +114,15 @@ onMounted(fetchTemplates)
           Create and manage templates for different inspection types.
         </p>
       </div>
-      <button @click="openCreateModal" class="btn-create">➕ Create New Template</button>
+      <button @click="openCreateModal" class="btn-create">Create New Template</button>
     </div>
 
     <div v-if="loading" class="loading">Loading templates…</div>
 
     <div v-else-if="templates.length === 0" class="empty-state">
-      <span class="empty-icon">📋</span>
       <h3>No templates yet</h3>
       <p>Create your first inspection template to get started</p>
-      <button @click="openCreateModal" class="btn-create">➕ Create Template</button>
+      <button @click="openCreateModal" class="btn-create">Create Template</button>
     </div>
 
     <div v-else class="templates-grid">
@@ -137,17 +136,17 @@ onMounted(fetchTemplates)
         </div>
 
         <div class="template-meta">
-          <p>📅 {{ new Date(template.created_at).toLocaleDateString('en-GB') }}</p>
+          <p>{{ new Date(template.created_at).toLocaleDateString('en-GB') }}</p>
           <p v-if="template.sections?.length">
-            🏠 {{ template.sections.length }} section{{ template.sections.length !== 1 ? 's' : '' }}
+            {{ template.sections.length }} section{{ template.sections.length !== 1 ? 's' : '' }}
           </p>
         </div>
 
         <div class="template-actions">
-          <button @click="editTemplate(template.id)"   class="btn-action btn-edit">✏️ Edit</button>
-          <button @click="openPreview(template.id)"    class="btn-action btn-preview">👁️ Preview</button>
-          <button @click="copyTemplate(template)"      class="btn-action btn-copy">📋 Copy</button>
-          <button @click="deleteTemplate(template)"    class="btn-action btn-delete">🗑️ Delete</button>
+          <button @click="editTemplate(template.id)"   class="btn-action btn-edit">Edit</button>
+          <button @click="openPreview(template.id)"    class="btn-action btn-preview">Preview</button>
+          <button @click="copyTemplate(template)"      class="btn-action btn-copy">Copy</button>
+          <button @click="deleteTemplate(template)"    class="btn-action btn-delete">Delete</button>
         </div>
       </div>
     </div>

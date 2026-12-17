@@ -711,7 +711,7 @@ function handleConnect(integration) {
 
           <!-- Benefit callout (for featured integrations) -->
           <div v-if="integration.benefit" class="int-benefit">
-            <span>💡</span> {{ integration.benefit }}
+            {{ integration.benefit }}
           </div>
 
           <!-- Connected badge (shown under description for connected OAuth cards) -->
@@ -779,7 +779,6 @@ function handleConnect(integration) {
     <!-- Google Sheets — Master Sheet config panel -->
     <div v-if="showSheetsPanel" class="modal-overlay" @click.self="showSheetsPanel = false">
       <div class="modal modal--wide">
-        <div class="modal-icon" style="font-size:28px;">📊</div>
         <h3>Google Sheets — Master Sheet</h3>
         <p class="modal-sub">
           When a new inspection is created, InspectPro will append one row to your master sheet automatically —
@@ -843,7 +842,6 @@ function handleConnect(integration) {
     <!-- Google Sheets — Force Sync panel -->
     <div v-if="showSheetsSyncPanel" class="modal-overlay" @click.self="showSheetsSyncPanel = false">
       <div class="modal modal--wide">
-        <div class="modal-icon" style="font-size:28px;">📊</div>
         <h3>Force Sync to Master Sheet</h3>
         <p class="modal-sub">
           Back-fills inspections that may be missing a row — e.g. after the Google connection
@@ -898,7 +896,6 @@ function handleConnect(integration) {
     <!-- Google Drive — Force Sync panel -->
     <div v-if="showDrivePanel" class="modal-overlay" @click.self="showDrivePanel = false">
       <div class="modal modal--wide">
-        <div class="modal-icon" style="font-size:28px;">📂</div>
         <h3>Force Sync to Google Drive</h3>
         <p class="modal-sub">
           Re-uploads completed report PDFs that may have been missed due to connection issues.
@@ -950,7 +947,6 @@ function handleConnect(integration) {
     <!-- Slack — destination channel config panel -->
     <div v-if="showSlackPanel" class="modal-overlay" @click.self="showSlackPanel = false">
       <div class="modal modal--wide">
-        <div class="modal-icon" style="font-size:28px;">💬</div>
         <h3>Slack — Notification Channel</h3>
         <p class="modal-sub">
           Choose the channel InspectPro posts to when inspections are completed, reports are
@@ -1003,7 +999,6 @@ function handleConnect(integration) {
     <!-- Zapier — API key panel -->
     <div v-if="showZapierPanel" class="modal-overlay" @click.self="showZapierPanel = false; zapierNewKey = ''">
       <div class="modal modal--wide">
-        <div class="modal-icon" style="font-size:28px;">⚡</div>
         <h3>Zapier — API Key</h3>
         <p class="modal-sub">
           Zapier doesn't have a "log in" screen the way Google or Microsoft do — instead,
@@ -1049,7 +1044,6 @@ function handleConnect(integration) {
     <!-- Telegram — link panel -->
     <div v-if="showTelegramPanel" class="modal-overlay" @click.self="showTelegramPanel = false">
       <div class="modal modal--wide">
-        <div class="modal-icon" style="font-size:28px;">💬</div>
         <h3>Telegram Bot</h3>
         <p class="modal-sub">
           Link your account, then message the bot in plain English — "book an inspection at
@@ -1097,7 +1091,6 @@ function handleConnect(integration) {
     <!-- Coming Soon modal -->
     <div v-if="comingSoonModal" class="modal-overlay" @click.self="comingSoonModal = false">
       <div class="modal">
-        <div class="modal-icon">🔔</div>
         <h3>{{ comingSoonName }}</h3>
         <p>This integration is on the roadmap. We'll notify admins as soon as it's available.</p>
         <button class="btn-primary" @click="comingSoonModal = false">OK</button>

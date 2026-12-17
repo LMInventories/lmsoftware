@@ -237,25 +237,21 @@ onMounted(() => { loadPlatform(); checkApiKeys(); loadUsage() })
               </div>
               <div v-else class="breakdown-cards">
                 <div class="bc" v-if="insp.audio_minutes > 0">
-                  <span class="bc-icon">🎙️</span>
                   <span class="bc-label">Whisper</span>
                   <span class="bc-value">{{ formatGBP(insp.whisper_cost_gbp) }}</span>
                   <span class="bc-meta">{{ insp.audio_minutes }} mins · {{ (insp.item_calls || 0) + (insp.room_calls || 0) }} clip{{ ((insp.item_calls || 0) + (insp.room_calls || 0)) !== 1 ? 's' : '' }}</span>
                 </div>
                 <div class="bc" v-if="(insp.item_calls || 0) + (insp.room_calls || 0) > 0">
-                  <span class="bc-icon">🤖</span>
                   <span class="bc-label">Claude Haiku</span>
                   <span class="bc-value">{{ formatGBP(insp.claude_cost_gbp) }}</span>
                   <span class="bc-meta">{{ (insp.item_calls || 0) + (insp.room_calls || 0) }} fill call{{ ((insp.item_calls || 0) + (insp.room_calls || 0)) !== 1 ? 's' : '' }}</span>
                 </div>
                 <div class="bc" v-if="insp.photo_calls > 0">
-                  <span class="bc-icon">📷</span>
                   <span class="bc-label">Photo AI</span>
                   <span class="bc-value">{{ formatGBP(insp.photo_cost_gbp) }}</span>
                   <span class="bc-meta">{{ insp.photo_calls }} photo{{ insp.photo_calls !== 1 ? 's' : '' }}</span>
                 </div>
                 <div class="bc" v-if="insp.pdf_calls > 0">
-                  <span class="bc-icon">📄</span>
                   <span class="bc-label">PDF Import</span>
                   <span class="bc-value">{{ formatGBP(insp.pdf_import_cost_gbp) }}</span>
                   <span class="bc-meta">{{ (insp.pdf_tokens || 0).toLocaleString() }} tokens (Sonnet)</span>
@@ -278,7 +274,7 @@ onMounted(() => { loadPlatform(); checkApiKeys(); loadUsage() })
 
     <!-- PDF Import cost estimate -->
     <div v-if="!customer" class="pdf-panel">
-      <h3>📄 PDF Import — Cost per Inspection</h3>
+      <h3>PDF Import — Cost per Inspection</h3>
       <p class="pdf-intro">
         Importing a PDF report uses Claude Sonnet to extract rooms, items and conditions
         (plus a second AI pass when "Smart redistribution" is selected). Actual token usage
@@ -359,8 +355,8 @@ onMounted(() => { loadPlatform(); checkApiKeys(); loadUsage() })
         <p class="helper-text">These notes will be included with every inspection sent to processing</p>
       </div>
       <div class="save-row">
-        <span v-if="saved" class="saved-confirmation">✅ Settings saved</span>
-        <button class="btn-save" :disabled="saving" @click="saveSettings">{{ saving ? 'Saving…' : '💾 Save Settings' }}</button>
+        <span v-if="saved" class="saved-confirmation">Settings saved</span>
+        <button class="btn-save" :disabled="saving" @click="saveSettings">{{ saving ? 'Saving…' : 'Save Settings' }}</button>
       </div>
     </div>
   </div>

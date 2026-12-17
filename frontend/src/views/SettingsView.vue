@@ -46,6 +46,11 @@ const saved = localStorage.getItem('settings_tab')
 const activeTab = ref(ALL.some(t => t.id === saved) ? saved : 'general')
 function setTab(id) { activeTab.value = id; localStorage.setItem('settings_tab', id) }
 const active = computed(() => ALL.find(t => t.id === activeTab.value))
+// The pane takes the colour of the sidebar group it belongs to
+const groupColour = computed(() => {
+  const gi = GROUPS.findIndex(g => g.tabs.some(t => t.id === activeTab.value))
+  return GROUP_COLOURS[(gi < 0 ? 0 : gi) % GROUP_COLOURS.length]
+})
 </script>
 
 <template>
@@ -74,7 +79,7 @@ const active = computed(() => ALL.find(t => t.id === activeTab.value))
         </select>
       </label>
 
-      <section class="sv-pane">
+      <section class="sv-pane" :style="{ '--g': groupColour }">
         <component :is="active.component" :key="active.id" />
       </section>
     </div>
@@ -99,8 +104,8 @@ const active = computed(() => ALL.find(t => t.id === activeTab.value))
 .sv-picker { display: none; }
 
 /* Page titles and main section headings, the same banners as Billing & invoices */
-.sv-pane :deep(h2.set-banner) { padding: 9px 14px; border-radius: var(--radius-sm); background: var(--primary); color: #fff; font-size: var(--text-lg); }
-.sv-pane :deep(h3.set-sub) { padding: 6px 12px; border-left: 4px solid #6366f1; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: #eef2ff; color: #3730a3; }
+.sv-pane :deep(h2.set-banner) { padding: 9px 14px; border-radius: var(--radius-sm); background: var(--g, var(--primary)); color: #fff; font-size: var(--text-lg); }
+.sv-pane :deep(h3.set-sub) { padding: 6px 12px; border-left: 4px solid var(--g, #6366f1); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: color-mix(in srgb, var(--g, #6366f1) 10%, #fff); color: color-mix(in srgb, var(--g, #6366f1) 70%, #000); }
 
 .sv-pane { padding: var(--space-5) var(--space-6); min-height: 400px; min-width: 0; }
 

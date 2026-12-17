@@ -216,7 +216,6 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
 
     <!-- Empty state -->
     <div v-if="!selectedClientId" class="empty-state">
-      <div class="empty-icon">🎨</div>
       <p class="empty-title">Select a client to configure their report settings</p>
       <p class="empty-sub">Each client has their own colour scheme, orientation, and disclaimer.</p>
     </div>
@@ -235,7 +234,6 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         <!-- Branding summary -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('branding') }]">
           <div class="panel-hd" v-bind="panels.headerAttrs('branding')">
-            <span class="panel-icon">🏢</span>
             Client Branding
             <span class="badge badge--blue">From client record</span>
           </div>
@@ -252,7 +250,7 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
                 <span class="muted">Brand colour</span>
               </div>
               <div v-if="!selectedClient.logo" class="brand-warn">
-                ⚠️ No logo uploaded.
+                No logo uploaded.
                 <a href="#" @click.prevent="$router.push('/clients')" class="lnk">Upload in Clients →</a>
               </div>
             </div>
@@ -286,7 +284,6 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         <!-- Report colour -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('colour') }]">
           <div class="panel-hd" v-bind="panels.headerAttrs('colour')">
-            <span class="panel-icon">🎨</span>
             Report Colour
           </div>
           <label class="toggle-row">
@@ -330,7 +327,6 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         <!-- Orientation -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('orientation') }]">
           <div class="panel-hd" v-bind="panels.headerAttrs('orientation')">
-            <span class="panel-icon">📐</span>
             Report Orientation
           </div>
           <div class="orient-row">
@@ -360,7 +356,6 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         <!-- Text colours -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('text-colours') }]">
           <div class="panel-hd" v-bind="panels.headerAttrs('text-colours')">
-            <span class="panel-icon">🖊️</span>
             Report Text Colours
           </div>
 
@@ -414,7 +409,6 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         <!-- Photo Position -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('photos') }]">
           <div class="panel-hd" v-bind="panels.headerAttrs('photos')">
-            <span class="panel-icon">📷</span>
             Photo Placement
           </div>
           <p class="panel-desc">
@@ -428,7 +422,7 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
               <span class="photo-setting-desc">The main exterior/property photo</span>
             </div>
             <div class="photo-setting-fixed">
-              <span class="photo-fixed-badge">📌 Always on cover page</span>
+              <span class="photo-fixed-badge">Always on cover page</span>
             </div>
           </div>
 
@@ -533,7 +527,6 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         <!-- Action Summary -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('actions-summary') }]">
           <div class="panel-hd" v-bind="panels.headerAttrs('actions-summary')">
-            <span class="panel-icon">📋</span>
             Check Out Action Summary
           </div>
           <p class="panel-desc">
@@ -576,7 +569,6 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         <!-- Health & Safety Issues Summary -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('health-safety') }]">
           <div class="panel-hd" v-bind="panels.headerAttrs('health-safety')">
-            <span class="panel-icon">⚠️</span>
             Health &amp; Safety Issues Summary
           </div>
           <p class="panel-desc">
@@ -591,7 +583,6 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         <!-- Master Sheet: Update CI -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('ci-pricing') }]">
           <div class="panel-hd" v-bind="panels.headerAttrs('ci-pricing')">
-            <span class="panel-icon">📊</span>
             Update CI Pricing
           </div>
           <p class="panel-desc">
@@ -606,7 +597,6 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
         <!-- Disclaimer -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('disclaimer') }]">
           <div class="panel-hd" v-bind="panels.headerAttrs('disclaimer')">
-            <span class="panel-icon">📄</span>
             Report Disclaimer
           </div>
           <p class="panel-desc">Appears on the disclaimer page of every report generated for this client.</p>
@@ -624,7 +614,7 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
             </div>
           </transition>
           <button class="btn-save" :disabled="saving" @click="saveSettings">
-            {{ saving ? 'Saving…' : '💾  Save Report Settings' }}
+            {{ saving ? 'Saving…' : 'Save Report Settings' }}
           </button>
         </div>
 

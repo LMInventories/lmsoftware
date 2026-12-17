@@ -71,6 +71,12 @@ const router = createRouter({
           component: () => import('../views/UsersView.vue')
         },
         {
+          path: 'setup',
+          name: 'SetupWizard',
+          meta: { roles: ['manager', 'admin'] },
+          component: () => import('../views/SetupWizardView.vue')
+        },
+        {
           path: 'settings',
           name: 'Settings',
           component: () => import('../views/SettingsView.vue')

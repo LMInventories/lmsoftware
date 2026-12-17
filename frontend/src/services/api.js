@@ -131,6 +131,13 @@ const api = {
   // Expose the raw axios instance for one-off calls (e.g. Google OAuth status/disconnect)
   http,
 
+  // Plain verbs for one-off calls written as api.post('/api/...'): password reset, forgot password,
+  // signing links, the Transcription save and sending a report to review all call these.
+  get(url, config)         { return http.get(url, config) },
+  post(url, data, config)  { return http.post(url, data, config) },
+  put(url, data, config)   { return http.put(url, data, config) },
+  delete(url, config)      { return http.delete(url, config) },
+
   // Token management
   getToken()    { return localStorage.getItem('token') },
   setToken(t)   { localStorage.setItem('token', t) },

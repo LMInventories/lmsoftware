@@ -504,7 +504,7 @@ const sendingLinks = ref(false)
 async function fetchSignatures() {
   if (!inspection.value?.id) return
   try {
-    signatures.value = (await api.get(`/inspections/${inspection.value.id}/signatures`)).data
+    signatures.value = (await api.get(`/api/inspections/${inspection.value.id}/signatures`)).data
   } catch (e) {
     console.error('Failed to load signatures:', e)
   }
@@ -512,7 +512,7 @@ async function fetchSignatures() {
 async function sendSigningLinks(roles) {
   sendingLinks.value = true
   try {
-    const results = (await api.post(`/inspections/${inspection.value.id}/signing-links`, { roles })).data
+    const results = (await api.post(`/api/inspections/${inspection.value.id}/signing-links`, { roles })).data
     const failed = Object.entries(results).filter(([, v]) => !v.sent)
     if (!failed.length) toast.success('Signing link(s) sent successfully')
     else failed.forEach(([role, v]) => toast.error(`${role}: ${v.error || 'Failed to send'}`))

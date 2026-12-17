@@ -510,7 +510,7 @@ onMounted(() => fetchTemplate())
 
       <!-- Fixed Sections -->
       <div class="sections-group">
-        <h3 class="group-title">📄 Fixed Sections <span class="group-note">(Required)</span></h3>
+        <h3 class="group-title">Fixed Sections <span class="group-note">(Required)</span></h3>
         <p class="group-description">These sections appear on every inspection report and cannot be removed.</p>
         <div class="sections-list">
           <div v-for="section in fixedSections" :key="section.id" class="section-card fixed">
@@ -524,7 +524,7 @@ onMounted(() => fetchTemplate())
 
       <!-- Room Sections -->
       <div class="sections-group">
-        <h3 class="group-title">🏠 Room Sections</h3>
+        <h3 class="group-title">Room Sections</h3>
         <p class="group-description">Customise these sections for different property types.</p>
 
         <div class="sections-list">
@@ -564,7 +564,7 @@ onMounted(() => fetchTemplate())
                   title="Click to rename"
                 >{{ section.name }} ✎</span>
                 <div class="section-actions">
-                  <button @click="openSavePresetModal(section)" class="btn-icon preset-btn" title="Save as Preset">💾</button>
+                  <button @click="openSavePresetModal(section)" class="btn-icon preset-btn" title="Save as Preset">Preset</button>
                   <button @click="duplicateSection(section)" class="btn-icon" title="Duplicate">⧉</button>
                   <button @click="deleteSection(section)"   class="btn-icon danger" title="Delete">✕</button>
                 </div>
@@ -588,7 +588,7 @@ onMounted(() => fetchTemplate())
                   <div class="item-info">
                     <span class="item-name">{{ item.name }}</span>
                     <div class="item-meta">
-                      <span v-if="item.requires_photo"     class="meta-badge photo">📷 Photo</span>
+                      <span v-if="item.requires_photo"     class="meta-badge photo">Photo</span>
                       <span v-if="item.requires_condition" class="meta-badge cond">✓ Condition</span>
                     </div>
                   </div>
@@ -694,9 +694,8 @@ onMounted(() => fetchTemplate())
 
           <!-- No presets at all -->
           <div v-else-if="presets.length === 0" class="picker-empty">
-            <div style="font-size:36px;margin-bottom:8px">📭</div>
             <p>No presets saved yet.</p>
-            <p class="picker-empty-hint">Use the 💾 button on any room section to save it as a preset.</p>
+            <p class="picker-empty-hint">Use the Preset button on any room section to save it as a preset.</p>
           </div>
 
           <!-- No search match -->
@@ -788,7 +787,7 @@ onMounted(() => fetchTemplate())
     <div v-if="showSavePresetModal" class="modal-overlay" @click.self="showSavePresetModal = null">
       <div class="modal modal-narrow">
         <div class="modal-header">
-          <h2>💾 Save as Preset</h2>
+          <h2>Save as Preset</h2>
           <button @click="showSavePresetModal = null" class="btn-close">✕</button>
         </div>
         <div class="modal-body">

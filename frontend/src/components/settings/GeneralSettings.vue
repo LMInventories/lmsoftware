@@ -221,7 +221,6 @@ onMounted(fetchSettings)
         <!-- Logo -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('logo') }]">
           <div class="panel-title" v-bind="panels.headerAttrs('logo')">
-            <span class="panel-icon">🖼️</span>
             Company Logo
           </div>
           <p class="panel-desc">Used in automated emails and reports. PNG or SVG recommended, min 200×60px.</p>
@@ -258,7 +257,6 @@ onMounted(fetchSettings)
         <!-- AIIC Logo -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('aiic-logo') }]">
           <div class="panel-title" v-bind="panels.headerAttrs('aiic-logo')">
-            <span class="panel-icon">🏅</span>
             AIIC Membership Logo
           </div>
           <p class="panel-desc">Displayed on the bottom-right of the PDF cover page alongside your company branding. Leave blank if not an AIIC member. PNG recommended.</p>
@@ -295,7 +293,6 @@ onMounted(fetchSettings)
         <!-- Inverted / light logo for dark PDF footers -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('light-logo') }]">
           <div class="panel-title" v-bind="panels.headerAttrs('light-logo')">
-            <span class="panel-icon">🌗</span>
             Light / Inverted Logo
           </div>
           <p class="panel-desc">
@@ -337,7 +334,6 @@ onMounted(fetchSettings)
         <!-- Company Details -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('company') }]">
           <div class="panel-title" v-bind="panels.headerAttrs('company')">
-            <span class="panel-icon">🏢</span>
             Company Details
           </div>
 
@@ -372,7 +368,6 @@ onMounted(fetchSettings)
         <!-- Contact Details -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('contact') }]">
           <div class="panel-title" v-bind="panels.headerAttrs('contact')">
-            <span class="panel-icon">📬</span>
             Contact Details
           </div>
           <p class="panel-desc">
@@ -401,7 +396,6 @@ onMounted(fetchSettings)
         <!-- Report Disclaimer -->
         <div :class="['panel', { 'is-closed': !panels.isOpen('disclaimer') }]">
           <div class="panel-title" v-bind="panels.headerAttrs('disclaimer')">
-            <span class="panel-icon">📄</span>
             Report Disclaimer
           </div>
           <p class="panel-desc">
@@ -427,7 +421,7 @@ onMounted(fetchSettings)
             </div>
           </transition>
           <button class="btn-save" :disabled="saving" @click="save">
-            {{ saving ? 'Saving…' : '💾  Save Company Info' }}
+            {{ saving ? 'Saving…' : 'Save Company Info' }}
           </button>
         </div>
 

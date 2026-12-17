@@ -298,7 +298,7 @@ async function saveCard() {
 
 <style scoped>
 .bs-sec { margin-bottom: var(--space-6); }
-h2 { font-size: var(--text-lg); font-weight: 700; margin: 0 0 var(--space-3); padding: 9px 14px; border-radius: var(--radius-sm); background: var(--primary); color: #fff; }
+h2 { font-size: var(--text-lg); font-weight: 700; margin: 0 0 var(--space-3); padding: 9px 14px; border-radius: var(--radius-sm); background: var(--g, var(--primary)); color: #fff; }
 h3 { font-size: var(--text-base); font-weight: 600; margin: var(--space-4) 0 var(--space-2); color: var(--text); }
 h3.sub { padding: 6px 12px; border-left: 4px solid var(--c); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--bg); color: var(--ink); }
 h3.inv { --c: #6366f1; --bg: #eef2ff; --ink: #3730a3; }

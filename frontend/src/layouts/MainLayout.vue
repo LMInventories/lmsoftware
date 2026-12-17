@@ -113,8 +113,17 @@ async function checkIntegrationHealth() {
   } catch { /* non-fatal */ }
 }
 
+// Setup Wizard: shown above Settings on a new company's server until the essentials are done
+const setupOpen = ref(false)
+async function checkSetup() {
+  if (!authStore.isAdmin && !authStore.isManager) return
+  try { setupOpen.value = !!(await api.getSetupStatus()).enabled } catch { /* non-fatal */ }
+}
+watch(() => route.fullPath, () => { if (setupOpen.value) checkSetup() })
+
 let _healthTimer = null
 onMounted(() => {
+  checkSetup()
   checkIntegrationHealth()
   _healthTimer = setInterval(checkIntegrationHealth, 30 * 60 * 1000)
 })
@@ -174,6 +183,17 @@ const pdfImportJobs = usePdfImportJobs()
 
       <!-- Footer: settings + user -->
       <div class="sidebar-footer">
+        <router-link
+          v-if="setupOpen"
+          to="/setup"
+          class="nav-item setup-item"
+          :title="sidebarCollapsed ? 'Setup Wizard' : undefined"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="settings-gear" aria-hidden="true">
+            <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+          </svg>
+          <span v-if="!sidebarCollapsed">Setup Wizard</span>
+        </router-link>
         <router-link
           v-if="authStore.isAdmin || authStore.isManager"
           to="/settings"
@@ -310,6 +330,7 @@ const pdfImportJobs = usePdfImportJobs()
           <button class="drawer-item" v-if="authStore.isAdmin || authStore.isManager" @click="navigate('/clients')">Clients</button>
           <button class="drawer-item" v-if="authStore.isAdmin || authStore.isManager" @click="navigate('/users')">Users</button>
           <div class="drawer-divider"></div>
+          <button class="drawer-item" v-if="setupOpen" @click="navigate('/setup')">Setup Wizard</button>
           <button class="drawer-item" v-if="authStore.isAdmin || authStore.isManager" @click="navigate('/settings')">Settings</button>
           <button class="drawer-item" v-if="authStore.canSetAvailability" @click="navigate('/availability')">Availability</button>
           <button class="drawer-item" @click="navigate('/change-password')">Change Password</button>
@@ -489,6 +510,8 @@ const pdfImportJobs = usePdfImportJobs()
   gap: 2px;
 }
 
+.setup-item { gap: 10px; font-weight: 700; color: var(--primary); }
+.sidebar.collapsed .setup-item { justify-content: center; }
 .settings-item { gap: 10px; }
 .settings-gear  { flex-shrink: 0; opacity: 0.65; transition: opacity 0.15s; }
 .settings-item:hover .settings-gear             { opacity: 1; }

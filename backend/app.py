@@ -183,6 +183,9 @@ def create_app():
     from routes.platform_link import platform_link_bp
     app.register_blueprint(platform_link_bp,   url_prefix='/api/platform')
 
+    from routes.setup_wizard import setup_wizard_bp
+    app.register_blueprint(setup_wizard_bp,    url_prefix='/api/setup')
+
     # The InspectPro Platform can switch a company off or AI off. Dormant unless the server is linked to it
     # (PLATFORM_URL + PLATFORM_SECRET), and it only reads saved settings, so it never slows a request or breaks
     # when the Platform is unreachable.

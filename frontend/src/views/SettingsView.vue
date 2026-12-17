@@ -118,3 +118,12 @@ const groupColour = computed(() => {
   .sv-pane { padding: var(--space-4); }
 }
 </style>
+
+<!-- Every settings page fills the pane the same way, so the banners are all one length -->
+<style>
+.sv-pane > * { width: 100%; max-width: none !important; box-sizing: border-box; }
+.sv-pane .section-header, .sv-pane .fs-header { flex-wrap: wrap; }
+.sv-pane .section-header > div:first-child, .sv-pane .fs-header > div:first-child { flex: 1 1 100%; min-width: 0; }
+.sv-pane .section-header > :not(:first-child), .sv-pane .fs-header > :not(:first-child) { margin-left: auto; }
+.sv-pane h2.set-banner { display: block; width: 100%; box-sizing: border-box; }
+</style>

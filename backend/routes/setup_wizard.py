@@ -7,7 +7,7 @@ and once every step is done the wizard marks itself complete for good and disapp
 from flask import Blueprint, jsonify
 from flask_jwt_extended import jwt_required
 
-from models import Client, Inspection, Property, SystemSetting, Template, User, db
+from models import Client, Inspection, Property, ReportType, SystemSetting, Template, User, db
 from permissions import require_admin_or_manager
 from services import billing, profile
 
@@ -36,8 +36,11 @@ def compute_steps() -> list[dict]:
         {'id': 'billing',  'title': 'Billing details',
          'help': 'Payee name, sort code and account number, so invoices say where to pay you.',
          'done': bool((b.get('payee_name') or '').strip() and (b.get('sort_code') or '').strip() and (b.get('account_number') or '').strip())},
+        {'id': 'report_types', 'title': 'Report types',
+         'help': 'The jobs you do, in your own words (for example Move-In Inventory or Check Out). Each one also gets its own row in your standard fees.',
+         'done': ReportType.query.filter_by(active=True).count() > 0},
         {'id': 'fees',     'title': 'Standard fees',
-         'help': 'What you charge for each type of job, so invoices can be worked out automatically.',
+         'help': 'What you charge for each report type, so invoices can be worked out automatically. Add your report types first.',
          'done': fee_lines > 0},
         {'id': 'template', 'title': 'An inspection template',
          'help': 'The rooms and items a clerk works through. Start with one for your most common job.',

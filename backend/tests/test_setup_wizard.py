@@ -48,7 +48,7 @@ def test_a_new_company_starts_with_nothing_done_then_ticks_itself_off(http, monk
     monkeypatch.setenv('INSTANCE_PROFILE', 'customer')
     m = manager()
     body = http.get('/api/setup/status', headers=headers(m)).get_json()
-    assert body['enabled'] is True and body['done'] == 0 and body['total'] == 8
+    assert body['enabled'] is True and body['done'] == 0 and body['total'] == 9
 
     db.session.add(SystemSetting(key='company_name', value='Acme Inventories'))
     db.session.add(User(name='Real', email='real@acme-inventories.co.uk', role='clerk', password_hash='x'))
@@ -95,3 +95,17 @@ def test_finishing_every_step_completes_it_for_good(http, monkeypatch):
     assert body['complete'] is True and body['enabled'] is False
     monkeypatch.setattr(setup_wizard, 'compute_steps', lambda: [{'id': 'x', 'title': 'x', 'help': '', 'done': False}])
     assert http.get('/api/setup/status', headers=headers(m)).get_json()['complete'] is True     # stays done
+
+
+def test_report_types_step(http, monkeypatch):
+    monkeypatch.setenv('INSTANCE_PROFILE', 'customer')
+    m = manager()
+    assert steps(http, m)['report_types'] is False
+    from models import ReportType
+    rt = ReportType(name='Move-In Inventory', base_type='check_in', active=False)
+    db.session.add(rt)
+    db.session.commit()
+    assert steps(http, m)['report_types'] is False          # switched off does not count
+    rt.active = True
+    db.session.commit()
+    assert steps(http, m)['report_types'] is True

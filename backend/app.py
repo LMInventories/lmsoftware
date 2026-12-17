@@ -688,6 +688,7 @@ def _setup_database():
         if _profile.is_customer():      # another company's server: sign-in users only, no L&M-flavoured demo client
             db.session.commit()
             print("✅ Database seeded (users only).")
+            _invite_first_admin()
             return
 
         client = Client(
@@ -733,6 +734,17 @@ def _setup_database():
             print("✅ AI Typist account created.")
         else:
             print("Database ready.")
+    _invite_first_admin()
+
+
+def _invite_first_admin():
+    """A new company's first admin takes over the starter Admin account and is emailed a set-password link."""
+    try:
+        from services.first_admin import invite_first_admin
+        print(f'[first admin] {invite_first_admin()}')
+    except Exception as e:
+        db.session.rollback()
+        print(f'[first admin] could not invite: {e}')
 
 
 def _customer_cleanup():

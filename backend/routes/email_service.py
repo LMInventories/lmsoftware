@@ -727,6 +727,17 @@ def send_password_reset(user, reset_url, to_email=None):
     return _send(SMTP_FROM, recipient, subject, _wrap(body, subject))
 
 
+def send_welcome_invite(user, set_password_url):
+    """The first admin of a new company: a one-time link to choose their password (valid 7 days)."""
+    body = (
+        f'''<p style="margin:0 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:bold;color:#1e293b;">Welcome to InspectPro</p>'''
+        f'''<p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#475569;">Hi {user.name}, your InspectPro account is ready. Click the button below to choose your password and sign in. This link works once and expires in 7 days.</p>'''
+        + _btn('Choose your password', set_password_url)
+    )
+    subject = 'Welcome to InspectPro — set your password'
+    return _send(SMTP_FROM, user.email, subject, _wrap(body, subject))
+
+
 # ── 5. Typist assigned to inspection (processing stage) ──────────────────────
 
 def send_typist_assignment(typist, inspection, property_obj, client):

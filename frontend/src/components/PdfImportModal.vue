@@ -572,7 +572,7 @@ function _pollRedistributionJob(inspectionId, jobId) {
 
           <div v-if="error" class="pi-error">{{ error }}</div>
           <div v-if="parsing" class="pi-parsing">
-            <span class="pi-spinner"></span> Analysing PDF with AI — this may take 30–60 seconds…
+            <span class="pi-spinner"></span> Analysing PDF with AI — this may take a while, depending on PDF size…
           </div>
           <div class="pi-footer">
             <button type="button" @click="step = 1" class="pi-btn-secondary" :disabled="parsing">← Back</button>

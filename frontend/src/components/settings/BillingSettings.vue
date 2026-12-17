@@ -106,10 +106,8 @@ async function sendTest(c) {
 }
 
 const reportTypes = ref([])         // the company's own report types: each is a row in Standard rates
-const jobs = computed(() => [...new Set([
-  ...reportTypes.value.filter(t => t.active).map(t => t.name),
-  ...card.value.map(l => l.job),
-])])
+// Only the report types listed in Settings > Report types: one row each, no strays from older fee lines
+const jobs = computed(() => reportTypes.value.map(t => t.name))
 const sizes = ['Studio', '1', '2', '3', '4', '5', '6', '7', '8']
 function feeAt(job, size) { return card.value.find(l => l.job === job && l.size === size) }
 function setFee(job, size, raw) {

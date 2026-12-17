@@ -105,6 +105,7 @@ def inspection_detail(inspection):
         'typist_id': inspection.typist_id,
         'template_id': inspection.template_id,
         'inspection_type': inspection.inspection_type,
+        'report_type_id': inspection.report_type_id,
         'status': inspection.status,
         'source_inspection_id': inspection.source_inspection_id,
         'report_data': inspection.report_data,
@@ -250,6 +251,7 @@ def get_inspections():
         'typist_id': i.typist_id,
         'typist_name': i.typist.name if i.typist else None,
         'inspection_type': i.inspection_type,
+        'report_type_id': i.report_type_id,
         'status': i.status,
         'reference_number': i.reference_number,
         'source_inspection_id': i.source_inspection_id,
@@ -322,6 +324,7 @@ def get_property_history(property_id):
     return jsonify([{
         'id': i.id,
         'inspection_type': i.inspection_type,
+        'report_type_id': i.report_type_id,
         'status': i.status,
         'reference_number': i.reference_number,
         'source_inspection_id': i.source_inspection_id,
@@ -405,6 +408,15 @@ def create_inspection():
     # ── Template resolution ──────────────────────────────────────────────
     inspection_type = data.get('inspection_type', 'check_in')
 
+    # A company's own report type: the job then works like the built-in type it is based on
+    report_type = None
+    if data.get('report_type_id'):
+        from models import ReportType
+        report_type = db.session.get(ReportType, data.get('report_type_id'))
+        if not report_type or not report_type.active:
+            return jsonify({'error': 'That report type is not available.'}), 400
+        inspection_type = report_type.base_type
+
     # Standalone types (midterm, damage_report) are not part of the
     # check_in → check_out lifecycle and must never inherit a source
     # inspection's template — that would silently assign the wrong template type.
@@ -484,6 +496,7 @@ def create_inspection():
         typist_mode=data.get('typist_mode'),  # per-inspection mode; None → falls back to clerk default
         template_id=template_id,
         inspection_type=inspection_type,
+        report_type_id=report_type.id if report_type else None,
         status=initial_status,
         source_inspection_id=source_id,
         tenant_email=data.get('tenant_email'),

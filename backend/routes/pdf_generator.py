@@ -425,6 +425,13 @@ class _PDFBuilder:
             'midterm':       'Midterm Inspection',
             'heads_up':      'Heads Up Report',
         }.get(itype, 'Inspection Report')
+        try:                      # the company's own report type can carry its own PDF title
+            from services import report_types as _rts
+            _rt = _rts.for_inspection(inspection)
+            if _rt is not None:
+                self.type_label = _rts.pdf_title(_rt)
+        except Exception:
+            pass
 
         self._init_styles()
 
@@ -1142,8 +1149,8 @@ class _PDFBuilder:
         except Exception as _e:
             print(f'[pdf] signatures load failed (non-fatal): {_e}')
 
-        from utils.inspection_labels import report_name
-        type_label = report_name(self.inspection.inspection_type)
+        from utils.inspection_labels import report_name_for
+        type_label = report_name_for(self.inspection)
 
         # Styles
         s_decl = ParagraphStyle('sig_decl', fontName='Helvetica', fontSize=9,

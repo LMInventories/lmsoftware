@@ -129,6 +129,7 @@ const form = ref({
   client_id: null,
   property_id: null,
   inspection_type: 'check_in',
+  report_type_id: null,
   template_id: null,
   inspector_id: null,
   typist_id: null,
@@ -279,6 +280,23 @@ const inspectionTypeLabels = {
   damage_report: 'Damage Report',
   heads_up:      'Heads Up',
 }
+// The company's own report types (Settings > Report types). Picking one books the job as the built-in type it works like.
+const reportTypes = ref([])
+const activeReportTypes = computed(() => reportTypes.value.filter(t => t.active))
+const typeChoice = computed({
+  get: () => form.value.report_type_id ? `rt:${form.value.report_type_id}` : form.value.inspection_type,
+  set: (v) => {
+    if (String(v).startsWith('rt:')) {
+      const t = reportTypes.value.find(r => r.id === Number(String(v).slice(3)))
+      if (t) { form.value.report_type_id = t.id; form.value.inspection_type = t.base_type }
+    } else { form.value.report_type_id = null; form.value.inspection_type = v }
+  },
+})
+function jobTypeLabel(inspection) {
+  const t = inspection.report_type_id && reportTypes.value.find(r => r.id === inspection.report_type_id)
+  return t ? t.name : typeLabel(inspection.inspection_type)
+}
+
 function typeLabel(type) {
   return inspectionTypeLabels[type] || (type || '').replace(/_/g, ' ')
 }
@@ -838,6 +856,7 @@ function openModal() {
     client_id: authStore.isClient ? authStore.user.client_id : null,
     property_id: null,
     inspection_type: 'check_in',
+    report_type_id: null,
     inspector_id: null,
     template_id: null,
     typist_id: null,
@@ -882,6 +901,7 @@ async function handleSubmit(overrideAvailability = false) {
     const payload = {
       property_id: form.value.property_id,
       inspection_type: form.value.inspection_type,
+      report_type_id: form.value.report_type_id || null,
       inspector_id: form.value.inspector_id,
       typist_id: form.value.typist_id,
       // Following a source inspection: let the server use the source's template
@@ -949,6 +969,7 @@ function viewInspection(id) {
 }
 
 onMounted(async () => {
+  api.getReportTypes().then(r => { reportTypes.value = r.data.types }).catch(() => {})
   if (activeTab.value === 'calendar') ensureCalendarPlugins()
 
   // Pre-apply status filter if navigated from a dashboard workflow card
@@ -1143,7 +1164,7 @@ onMounted(async () => {
 
           <div class="card-body">
             <div class="card-top">
-              <div class="card-type-badge">{{ typeLabel(inspection.inspection_type) }}</div>
+              <div class="card-type-badge">{{ jobTypeLabel(inspection) }}</div>
               <span class="status-badge" :style="{ backgroundColor: statusColors[inspection.status] }">{{ inspection.status }}</span>
             </div>
             <h3 class="card-address">{{ inspection.property_address }}</h3>
@@ -1391,14 +1412,19 @@ onMounted(async () => {
               <!-- Inspection Type -->
               <div class="form-group">
                 <label>Inspection Type *</label>
-                <select v-model="form.inspection_type" required>
-                  <option value="check_in">Check In</option>
-                  <option value="check_out">Check Out</option>
-                  <option value="midterm">Midterm Inspection</option>
-                  <option value="interim">Interim Inspection</option>
-                  <option value="inventory">Inventory</option>
-                  <option value="damage_report">Damage Report</option>
-                  <option value="heads_up">Heads Up Report</option>
+                <select v-model="typeChoice" required>
+                  <optgroup v-if="activeReportTypes.length" label="Your report types">
+                    <option v-for="t in activeReportTypes" :key="t.id" :value="'rt:' + t.id">{{ t.name }}</option>
+                  </optgroup>
+                  <optgroup :label="activeReportTypes.length ? 'Standard types' : ''">
+                    <option value="check_in">Check In</option>
+                    <option value="check_out">Check Out</option>
+                    <option value="midterm">Midterm Inspection</option>
+                    <option value="interim">Interim Inspection</option>
+                    <option value="inventory">Inventory</option>
+                    <option value="damage_report">Damage Report</option>
+                    <option value="heads_up">Heads Up Report</option>
+                  </optgroup>
                 </select>
               </div>
 

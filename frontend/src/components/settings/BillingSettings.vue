@@ -35,6 +35,7 @@ async function load() {
     jobLabels.value = Object.entries(s.data.job_labels || {}).map(([job, wording]) => ({ job, wording }))
     clients.value = p.data.map(c => ({ ...c, open: false, draft: { ...BLANK, ...(c.profile || {}) } }))
     card.value = r.data.lines
+    try { reportTypes.value = (await api.getReportTypes()).data.types } catch { /* the page still works without them */ }
   } catch (e) { fail(e) } finally { loading.value = false }
 }
 onMounted(load)
@@ -103,7 +104,11 @@ async function sendTest(c) {
   } catch (e) { fail(e) } finally { testing.value = '' }
 }
 
-const jobs = computed(() => [...new Set(card.value.map(l => l.job))])
+const reportTypes = ref([])         // the company's own report types: each is a row in Standard rates
+const jobs = computed(() => [...new Set([
+  ...reportTypes.value.filter(t => t.active).map(t => t.name),
+  ...card.value.map(l => l.job),
+])])
 const sizes = ['Studio', '1', '2', '3', '4', '5', '6', '7', '8']
 function feeAt(job, size) { return card.value.find(l => l.job === job && l.size === size) }
 function setFee(job, size, raw) {
@@ -276,7 +281,8 @@ async function saveCard() {
 
       <section class="bs-sec">
         <h2>Standard rates</h2>
-        <p class="hint">The fee per job and number of bedrooms. A blank cell means no rate, so the fee must be typed in on the Finance page.</p>
+        <p class="hint">The fee for each report type, by number of bedrooms. A blank cell means no standard fee for that size. Add or rename report types in Settings &gt; Report types.</p>
+        <p v-if="!jobs.length" class="hint">You have no report types yet, so there is nothing to price. Add one in Settings &gt; Report types and it will appear here.</p>
         <div class="tablewrap">
           <table class="rates">
             <thead><tr><th>Job</th><th v-for="s in sizes" :key="s">{{ s === 'Studio' ? 'Studio' : s + ' bed' }}</th></tr></thead>

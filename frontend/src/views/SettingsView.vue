@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import TemplatesSettings      from '../components/settings/TemplatesSettings.vue'
 import GeneralSettings        from '../components/settings/GeneralSettings.vue'
 import ReportsSettings        from '../components/settings/ReportsSettings.vue'
+import ReportTypesSettings    from '../components/settings/ReportTypesSettings.vue'
 import ActionsSettings        from '../components/settings/ActionsSettings.vue'
 import TranscriptionSettings  from '../components/settings/TranscriptionSettings.vue'
 import EmailsSettings         from '../components/settings/EmailsSettings.vue'
@@ -20,6 +21,7 @@ const GROUPS = [
   { label: 'Company', tabs: [
     { id: 'general', label: 'General', component: GeneralSettings },
     { id: 'reports', label: 'Reports', component: ReportsSettings },
+    { id: 'report-types', label: 'Report types', component: ReportTypesSettings },
   ] },
   { label: 'Templates & sections', tabs: [
     { id: 'templates', label: 'Templates', component: TemplatesSettings },

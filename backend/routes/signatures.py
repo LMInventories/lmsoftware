@@ -176,8 +176,8 @@ def signing_page(token):
         except Exception:
             conduct_date = str(insp.conduct_date)
 
-    from utils.inspection_labels import report_name
-    type_label = report_name(insp.inspection_type)
+    from utils.inspection_labels import report_name_for
+    type_label = report_name_for(insp)
 
     address = insp.property.address if insp.property else '—'
 

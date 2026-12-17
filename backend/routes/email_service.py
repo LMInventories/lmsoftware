@@ -159,7 +159,8 @@ def _wrap(content_html, title='InspectPro'):
 
 # ── Inspection type display name ─────────────────────────────────────────────
 
-from utils.inspection_labels import type_label as _type_label, report_name as _report_name, type_phrase as _type_phrase
+from utils.inspection_labels import (type_label as _type_label, report_name as _report_name, type_phrase as _type_phrase,
+                                     label_for as _label_for, report_name_for as _report_name_for, phrase_for as _phrase_for)
 
 
 def _fmt_date(d):
@@ -330,7 +331,7 @@ def send_inspection_notification(event, inspection, client, property_obj):
     baths_str  = f"{baths} bath" if baths else ''
     prop_detail = ', '.join(filter(None, [beds_str, baths_str]))
 
-    insp_type  = _type_label(getattr(inspection, 'inspection_type', ''))
+    insp_type  = _label_for(inspection)
     insp_date  = _fmt_date(getattr(inspection, 'conduct_date', None) or getattr(inspection, 'scheduled_date', None))
     insp_time  = _fmt_time(getattr(inspection, 'conduct_time_preference', None))
     clerk_name = inspection.inspector.name if getattr(inspection, 'inspector', None) else '—'
@@ -372,7 +373,7 @@ ADMIN_NOTIFY_EMAIL = 'info@lminventories.co.uk'
 def send_client_booking_to_admin(inspection, client, property_obj):
     """Notify info@lminventories.co.uk when a client books a new inspection."""
     prop_addr   = getattr(property_obj, 'address', '') or '—'
-    insp_type   = _type_label(getattr(inspection, 'inspection_type', ''))
+    insp_type   = _label_for(inspection)
     insp_date   = _fmt_date(getattr(inspection, 'conduct_date', None))
     ref         = getattr(inspection, 'reference_number', '') or '—'
     client_name = getattr(client, 'name', '—')
@@ -438,7 +439,7 @@ def send_booking_confirmation_to_client(inspection, client, property_obj):
     beds        = getattr(property_obj, 'bedrooms', None)
     baths       = getattr(property_obj, 'bathrooms', None)
     prop_detail = ', '.join(filter(None, [f'{beds} bed' if beds else '', f'{baths} bath' if baths else '']))
-    insp_type   = _type_label(getattr(inspection, 'inspection_type', ''))
+    insp_type   = _label_for(inspection)
     insp_date   = _fmt_date(getattr(inspection, 'conduct_date', None))
     insp_time   = _fmt_time(getattr(inspection, 'conduct_time_preference', None))
     clerk_name  = inspection.inspector.name if getattr(inspection, 'inspector', None) else '—'
@@ -535,7 +536,7 @@ def send_clerk_daily_summary(clerk, inspections_tomorrow, heads_up_property_ids=
         beds       = getattr(prop, 'bedrooms', None)
         baths      = getattr(prop, 'bathrooms', None)
         prop_detail = ', '.join(filter(None, [f"{beds} bed" if beds else '', f"{baths} bath" if baths else '']))
-        insp_type  = _type_label(getattr(inspection, 'inspection_type', ''))
+        insp_type  = _label_for(inspection)
 
         window = _schedule_window(inspection, beds)
         checkin_time = None
@@ -739,7 +740,7 @@ def send_typist_assignment(typist, inspection, property_obj, client):
     beds        = getattr(property_obj, 'bedrooms', None)
     baths       = getattr(property_obj, 'bathrooms', None)
     prop_detail = ', '.join(filter(None, [f"{beds} bed" if beds else '', f"{baths} bath" if baths else '']))
-    insp_type   = _type_label(getattr(inspection, 'inspection_type', ''))
+    insp_type   = _label_for(inspection)
     insp_date   = _fmt_date(getattr(inspection, 'conduct_date', None) or getattr(inspection, 'scheduled_date', None))
     clerk_name  = inspection.inspector.name if getattr(inspection, 'inspector', None) else '—'
     client_name = getattr(client, 'name', '—') if client else '—'
@@ -787,7 +788,7 @@ def send_report_complete(inspection, client, property_obj, pdf_bytes=None, recip
     import html as _html
 
     prop_addr  = getattr(property_obj, 'address', '') or '—'
-    insp_type  = _type_label(getattr(inspection, 'inspection_type', ''))
+    insp_type  = _label_for(inspection)
     insp_date  = _fmt_date(getattr(inspection, 'conduct_date', None) or getattr(inspection, 'scheduled_date', None))
     clerk_name = inspection.inspector.name if getattr(inspection, 'inspector', None) else '—'
 
@@ -891,7 +892,7 @@ def send_confirmation_email(
     template        : plain-text body from settings; supports {placeholders}.
     """
     prop_addr   = getattr(property_obj, 'address', '') or '\u2014'
-    insp_type   = _type_label(getattr(inspection, 'inspection_type', ''))
+    insp_type   = _label_for(inspection)
     insp_date   = _fmt_date(
         getattr(inspection, 'conduct_date', None) or
         getattr(inspection, 'scheduled_date', None)
@@ -917,7 +918,7 @@ def send_confirmation_email(
     plain_body = tmpl.format(
         recipient_name   = recipient_name,
         property_address = prop_addr,
-        inspection_type  = _type_phrase(getattr(inspection, 'inspection_type', '')),
+        inspection_type  = _phrase_for(inspection),
         date             = insp_date,
         time             = insp_time or 'TBC',
         time_str         = time_str,
@@ -962,18 +963,18 @@ def send_signing_link_email(inspection, role, signer_name, recipient_email, sign
     signing_url — full tokenised URL to the signing page
     """
     address     = inspection.property.address if inspection.property else '—'
-    type_label  = _type_label(inspection.inspection_type)
+    type_label  = _label_for(inspection)
     conduct_str = _fmt_date(inspection.conduct_date)
 
     role_label = 'Tenant' if role == 'tenant' else 'Landlord / Agent'
-    subject    = f'Please Sign: {_report_name(inspection.inspection_type)} — {address}'
+    subject    = f'Please Sign: {_report_name_for(inspection)} — {address}'
 
     body = f"""
 <p style="margin:0 0 20px;font-family:Arial,Helvetica,sans-serif;font-size:16px;color:#1e293b;">
   Dear {signer_name},
 </p>
 <p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#475569;line-height:1.6;">
-  A {_report_name(inspection.inspection_type).lower()} has been completed for the property below. Please review the
+  A {_report_name_for(inspection).lower()} has been completed for the property below. Please review the
   declaration and add your signature using the button below.
 </p>
 {_info_table_open()}
@@ -1017,18 +1018,18 @@ def send_signing_link_email(inspection, role, signer_name, recipient_email, sign
     signing_url — full tokenised URL to the signing page
     """
     address     = inspection.property.address if inspection.property else '\u2014'
-    type_label  = _type_label(inspection.inspection_type)
+    type_label  = _label_for(inspection)
     conduct_str = _fmt_date(inspection.conduct_date)
 
     role_label = 'Tenant' if role == 'tenant' else 'Landlord / Agent'
-    subject    = f'Please Sign: {_report_name(inspection.inspection_type)} \u2014 {address}'
+    subject    = f'Please Sign: {_report_name_for(inspection)} \u2014 {address}'
 
     body = f"""
 <p style="margin:0 0 20px;font-family:Arial,Helvetica,sans-serif;font-size:16px;color:#1e293b;">
   Dear {signer_name},
 </p>
 <p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#475569;line-height:1.6;">
-  A {_report_name(inspection.inspection_type).lower()} has been completed for the property below. Please review the
+  A {_report_name_for(inspection).lower()} has been completed for the property below. Please review the
   declaration and add your signature using the button below.
 </p>
 {_info_table_open()}

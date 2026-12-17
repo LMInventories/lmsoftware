@@ -136,6 +136,10 @@ def invoice_dates(job_date: date, settings: Optional[dict] = None) -> tuple[date
 
 def job_label(app_job: str, settings: Optional[dict] = None) -> str:
     """The wording on the invoice for a job (the script's JOB_MAP)."""
+    from services import report_types
+    custom = report_types.by_job(app_job)
+    if custom is not None:
+        return report_types.invoice_wording(custom)
     labels = (settings or _DEFAULT_SETTINGS)['job_labels']
     return labels.get(app_job, app_job)
 

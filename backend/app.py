@@ -630,7 +630,8 @@ def _setup_database():
 
     from models import SectionPreset
     import json as _json
-    for _preset_data in _MIDTERM_PRESETS:
+    from services import profile as _profile
+    for _preset_data in ([] if _profile.is_customer() else _MIDTERM_PRESETS):
         exists = SectionPreset.query.filter_by(name=_preset_data['name']).first()
         if not exists:
             _preset = SectionPreset(
@@ -643,6 +644,8 @@ def _setup_database():
             print(f"Seeded section preset: {_preset_data['name']}")
     db.session.commit()
 
+    _customer_cleanup()
+
     # ── Seed (only on a completely empty database) ───────────────────────────────
     if User.query.count() == 0:
         print("Fresh database — seeding demo data...")
@@ -653,10 +656,10 @@ def _setup_database():
         manager = User(name='Manager', email='manager@example.com', role='manager', color='#8b5cf6')
         manager.set_password('manager123')
 
-        clerk = User(name='Robyn Lee', email='clerk@example.com', role='clerk', color='#10b981')
+        clerk = User(name='Clerk', email='clerk@example.com', role='clerk', color='#10b981')
         clerk.set_password('clerk123')
 
-        typist = User(name='Sarah Typist', email='typist@example.com', role='typist', color='#f59e0b')
+        typist = User(name='Typist', email='typist@example.com', role='typist', color='#f59e0b')
         typist.set_password('typist123')
 
         ai_typist = User(
@@ -670,6 +673,11 @@ def _setup_database():
 
         db.session.add_all([admin, manager, clerk, typist, ai_typist])
         db.session.flush()
+
+        if _profile.is_customer():      # another company's server: sign-in users only, no L&M-flavoured demo client
+            db.session.commit()
+            print("✅ Database seeded (users only).")
+            return
 
         client = Client(
             name='Yellands Estates',
@@ -714,6 +722,70 @@ def _setup_database():
             print("✅ AI Typist account created.")
         else:
             print("Database ready.")
+
+
+def _customer_cleanup():
+    """Once, on a customer server that was first started before it had a blank profile: remove what it
+    inherited from L&M (starting rate-card fees, section presets, the demo client, L&M's addresses and the
+    demo user names). Each step stands alone, so one failing never blocks the rest. Never touches a client
+    that has inspections, and does nothing at all on L&M's own server."""
+    from services import profile
+    if not profile.is_customer():
+        return
+    import json as _j
+    from models import (SystemSetting, SectionPreset, RateCard, RateCardLine, Client, Property, Inspection,
+                        ClientBillingProfile, User)
+    MARK = 'customer_profile_cleaned_v2'
+    if SystemSetting.query.filter_by(key=MARK).first():
+        return
+
+    def step(label, fn):
+        try:
+            fn()
+            db.session.commit()
+        except Exception as exc:
+            db.session.rollback()
+            print(f'[customer profile] {label} skipped: {exc}')
+
+    def fees():
+        for card in RateCard.query.filter_by(kind='customer').all():
+            RateCardLine.query.filter_by(rate_card_id=card.id).delete()
+
+    def presets():
+        SectionPreset.query.delete(synchronize_session=False)
+
+    def addresses():
+        row = SystemSetting.query.filter_by(key='billing_settings').first()
+        if row and row.value:
+            data = _j.loads(row.value)
+            for k in ('invoice_email', 'invoice_website', 'default_bcc'):
+                if 'lminventories' in (data.get(k) or ''):
+                    data[k] = ''
+            row.value = _j.dumps(data)
+
+    def demo_client():
+        for demo in Client.query.filter(Client.email == 'info@yellands.co.uk').all():
+            if Inspection.query.join(Property, Inspection.property_id == Property.id).filter(Property.client_id == demo.id).first():
+                continue
+            ClientBillingProfile.query.filter_by(client_id=demo.id).delete()
+            for card in RateCard.query.filter_by(client_id=demo.id).all() if hasattr(RateCard, 'client_id') else []:
+                RateCardLine.query.filter_by(rate_card_id=card.id).delete()
+                db.session.delete(card)
+            Property.query.filter_by(client_id=demo.id).delete()
+            db.session.delete(demo)
+
+    def names():
+        for email, name in (('admin@example.com', 'Admin'), ('manager@example.com', 'Manager'),
+                            ('clerk@example.com', 'Clerk'), ('typist@example.com', 'Typist')):
+            u = User.query.filter_by(email=email).first()
+            if u and u.name != name:
+                u.name = name
+
+    for label, fn in (('fees', fees), ('presets', presets), ('addresses', addresses),
+                      ('demo client', demo_client), ('user names', names)):
+        step(label, fn)
+    step('marker', lambda: db.session.add(SystemSetting(key=MARK, value='1')))
+    print('[customer profile] removed inherited starter data')
 
 
 # ── Scheduler (runs outside create_app so it starts once, not per worker) ────

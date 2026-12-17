@@ -113,10 +113,11 @@ def transcription_rate():
 
 def status() -> dict:
     cfg = cached_config()
+    from services import profile
     if not is_linked():
-        return {'linked': False}
+        return {'linked': False, 'customer': profile.is_customer()}
     cfg = cfg or {}
-    return {'linked': True, 'company': (cfg.get('company') or {}).get('name'), 'status': cfg.get('status'),
+    return {'linked': True, 'customer': profile.is_customer(), 'company': (cfg.get('company') or {}).get('name'), 'status': cfg.get('status'),
             'suspended_reason': cfg.get('suspended_reason'), 'plan': (cfg.get('tier') or {}).get('name'),
             'ai_enabled': ai_allowed(), 'rates': cfg.get('rates') or {}, 'have_settings': bool(cfg)}
 

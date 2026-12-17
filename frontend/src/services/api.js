@@ -143,6 +143,7 @@ const api = {
   changePassword(data) { return http.post('/api/users/me/change-password', data) },
 
   // ── Dashboard ─────────────────────────────────────────────────────────────
+  getPlatformStatus() { return http.get('/api/platform/status') },
   getDashboardStats() { return http.get('/api/dashboard/stats') },
 
   // ── Users ─────────────────────────────────────────────────────────────────

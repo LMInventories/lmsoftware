@@ -2,6 +2,12 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required
 from models import db, SystemSetting
 import json
+from services import profile
+
+
+def _start(defaults):
+    """The starting sections: L&M's set, or none at all on a customer server."""
+    return [] if profile.is_customer() else defaults
 
 fixed_sections_bp = Blueprint('fixed_sections', __name__)
 
@@ -79,11 +85,11 @@ DEFAULT_FIXED_SECTIONS = [
 def _get_setting():
     s = SystemSetting.query.filter_by(key='fixed_sections').first()
     if not s or not s.value:
-        return DEFAULT_FIXED_SECTIONS
+        return _start(DEFAULT_FIXED_SECTIONS)
     try:
         return json.loads(s.value)
     except Exception:
-        return DEFAULT_FIXED_SECTIONS
+        return _start(DEFAULT_FIXED_SECTIONS)
 
 
 def _save_setting(sections):
@@ -200,11 +206,11 @@ DEFAULT_MIDTERM_SECTIONS = [
 def _get_midterm_setting():
     s = SystemSetting.query.filter_by(key='midterm_sections').first()
     if not s or not s.value:
-        return DEFAULT_MIDTERM_SECTIONS
+        return _start(DEFAULT_MIDTERM_SECTIONS)
     try:
         return json.loads(s.value)
     except Exception:
-        return DEFAULT_MIDTERM_SECTIONS
+        return _start(DEFAULT_MIDTERM_SECTIONS)
 
 
 def _save_midterm_setting(sections):
@@ -310,11 +316,11 @@ DEFAULT_HEADS_UP_SECTIONS = [
 def _get_heads_up_setting():
     s = SystemSetting.query.filter_by(key='heads_up_sections').first()
     if not s or not s.value:
-        return DEFAULT_HEADS_UP_SECTIONS
+        return _start(DEFAULT_HEADS_UP_SECTIONS)
     try:
         return json.loads(s.value)
     except Exception:
-        return DEFAULT_HEADS_UP_SECTIONS
+        return _start(DEFAULT_HEADS_UP_SECTIONS)
 
 
 def _save_heads_up_setting(sections):

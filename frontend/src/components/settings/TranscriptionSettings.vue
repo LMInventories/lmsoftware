@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import api from '../../services/api'
 
 const saving      = ref(false)
@@ -9,6 +9,26 @@ const usage       = ref(null)
 const usagePeriod = ref(30)
 const usageLoading = ref(false)
 const expandedInsp = ref(new Set())
+
+// A company's own server (not L&M's): this page shows its AI access and what transcription costs it
+const platformInfo = ref({})
+const customer = computed(() => !!platformInfo.value.customer)
+async function loadPlatform() {
+  try { platformInfo.value = (await api.getPlatformStatus()).data || {} } catch {}
+}
+const rateTip = computed(() => {
+  const rate = usage.value?.billing?.rate_per_min_gbp
+  if (rate === undefined || rate === null) return 'Rate not set yet'
+  const per = rate < 1 ? `${+(rate * 100).toFixed(2)}p` : `£${rate.toFixed(2)}`
+  return `Billed at ${per} per minute`
+})
+const aiAccess = computed(() => {
+  const p = platformInfo.value
+  if (!p.linked) return { ok: false, text: 'Not connected to InspectPro yet' }
+  return p.ai_enabled
+    ? { ok: true,  text: 'Included in your plan' }
+    : { ok: false, text: 'Not included in your plan. Contact InspectPro to add it.' }
+})
 
 const settings = ref({
   turnaroundTime: '24',
@@ -60,19 +80,46 @@ function toggleInsp(id) {
   expandedInsp.value = s
 }
 
-onMounted(() => { checkApiKeys(); loadUsage() })
+onMounted(() => { loadPlatform(); checkApiKeys(); loadUsage() })
 </script>
 
 <template>
   <div class="settings-section">
     <h2 class="set-banner">Transcription Settings</h2>
-    <p class="section-description">
+    <p v-if="!customer" class="section-description">
       Configure AI and human typist settings. The AI Typist uses OpenAI Whisper for transcription
       and Claude for intelligent report filling.
     </p>
 
+    <!-- Company view: AI access banner + two cost tiles -->
+    <template v-if="customer">
+      <div class="ai-banner" :class="aiAccess.ok ? 'on' : 'off'">
+        {{ aiAccess.ok ? 'AI Transcription Enabled' : 'AI Transcription Disabled - Contact Billing to Activate' }}
+      </div>
+
+      <div class="cost-tiles">
+        <div class="cost-tile">
+          <span class="tile-label">AI Transcription Costs</span>
+          <span class="tile-value">{{ usage && usage.billing ? formatGBP(usage.billing.billed_gbp) : '£0.00' }}</span>
+          <span class="tile-tip">{{ rateTip }}</span>
+          <span class="tile-period">
+            <select v-model="usagePeriod" @change="loadUsage" class="period-select">
+              <option :value="7">Last 7 days</option>
+              <option :value="30">Last 30 days</option>
+              <option :value="90">Last 90 days</option>
+              <option :value="365">Last 12 months</option>
+            </select>
+          </span>
+        </div>
+        <div class="cost-tile">
+          <span class="tile-label">Human Transcription Costs</span>
+          <span class="tile-value tile-text">Billed outside of InspectPro</span>
+        </div>
+      </div>
+    </template>
+
     <!-- API Key Status -->
-    <div class="api-status-panel">
+    <div v-if="!customer" class="api-status-panel">
       <h3 class="set-sub">AI Service Status</h3>
       <div class="api-status-grid">
         <div class="api-status-item" :class="apiStatus.openai">
@@ -110,7 +157,7 @@ onMounted(() => { checkApiKeys(); loadUsage() })
     </div>
 
     <!-- Usage & Cost Tracker -->
-    <div class="usage-panel">
+    <div v-if="!customer" class="usage-panel">
       <div class="usage-header">
         <h3 class="set-sub">Usage &amp; Cost Estimate</h3>
         <div class="usage-period">
@@ -230,7 +277,7 @@ onMounted(() => { checkApiKeys(); loadUsage() })
     </div>
 
     <!-- PDF Import cost estimate -->
-    <div class="pdf-panel">
+    <div v-if="!customer" class="pdf-panel">
       <h3>📄 PDF Import — Cost per Inspection</h3>
       <p class="pdf-intro">
         Importing a PDF report uses Claude Sonnet to extract rooms, items and conditions
@@ -441,4 +488,14 @@ onMounted(() => { checkApiKeys(); loadUsage() })
 .btn-save { padding: 12px 24px; background: #6366f1; color: white; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; transition: background 0.15s; }
 .btn-save:hover:not(:disabled) { background: #4f46e5; }
 .btn-save:disabled { background: #94a3b8; cursor: not-allowed; }
+.ai-banner { padding: 14px 18px; border-radius: 10px; font-size: 15px; font-weight: 700; margin-bottom: 16px; }
+.ai-banner.on  { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+.ai-banner.off { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+.cost-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 20px; }
+.cost-tile { display: flex; flex-direction: column; gap: 4px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px 18px; }
+.tile-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #64748b; }
+.tile-value { font-size: 26px; font-weight: 800; color: #1e293b; }
+.tile-text { font-size: 16px; font-weight: 600; color: #475569; padding-top: 8px; }
+.tile-tip { font-size: 12px; color: #64748b; }
+.tile-period { margin-top: 6px; }
 </style>

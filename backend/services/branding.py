@@ -11,7 +11,8 @@ from typing import Optional
 
 from services import billing
 
-DEFAULT_NAME = 'L&M Inventories'
+from services import profile as _profile
+DEFAULT_NAME = 'InspectPro' if _profile.is_customer() else 'L&M Inventories'
 LOGO_MAX_WIDTH = 480          # px; plenty for a 200px-wide display on a retina screen, and light for email
 LOGO_MAX_HEIGHT = 240
 

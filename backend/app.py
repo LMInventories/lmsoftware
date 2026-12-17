@@ -183,6 +183,12 @@ def create_app():
     from routes.platform_link import platform_link_bp
     app.register_blueprint(platform_link_bp,   url_prefix='/api/platform')
 
+    from routes.report_types import report_types_bp
+    app.register_blueprint(report_types_bp,    url_prefix='/api/report-types')
+
+    from routes.setup_wizard import setup_wizard_bp
+    app.register_blueprint(setup_wizard_bp,    url_prefix='/api/setup')
+
     # The InspectPro Platform can switch a company off or AI off. Dormant unless the server is linked to it
     # (PLATFORM_URL + PLATFORM_SECRET), and it only reads saved settings, so it never slows a request or breaks
     # when the Platform is unreachable.
@@ -320,6 +326,11 @@ def _setup_database():
     if not column_exists('inspections', 'typist_mode'):
         _alter_column("inspections.typist_mode",
                       "ALTER TABLE inspections ADD COLUMN typist_mode VARCHAR(20)")
+
+    # inspections.report_type_id — the company's own report type this job was booked as
+    if not column_exists('inspections', 'report_type_id'):
+        _alter_column("inspections.report_type_id",
+                      "ALTER TABLE inspections ADD COLUMN report_type_id INTEGER REFERENCES report_types(id) ON DELETE SET NULL")
 
     # inspections.tenant_name — tenant's full name for AIIC-compliant cover page
     if not column_exists('inspections', 'tenant_name'):

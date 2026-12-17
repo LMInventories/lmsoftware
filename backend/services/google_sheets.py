@@ -373,6 +373,11 @@ def _job_for(inspection_type: str, inspection=None) -> str:
         'midterm':       'Midterm',
         'damage_report': 'Damage Report',
     }
+    if inspection is not None and getattr(inspection, 'report_type_id', None):
+        from services import report_types
+        _rt = report_types.for_inspection(inspection)
+        if _rt is not None:
+            return report_types.fee_job(_rt)
     if inspection is not None and _update_ci_enabled(inspection):
         return 'Update CI'
     return type_map.get(inspection_type or '', inspection_type or '')

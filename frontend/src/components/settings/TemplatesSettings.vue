@@ -1,4 +1,5 @@
 <script setup>
+import HelpHint from '../ui/HelpHint.vue'
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '../../services/api'
@@ -109,10 +110,7 @@ onMounted(fetchTemplates)
   <div class="settings-section">
     <div class="section-header">
       <div>
-        <h2 class="set-banner">Inspection Templates</h2>
-        <p class="section-description">
-          Create and manage templates for different inspection types.
-        </p>
+        <h2 class="set-banner">Inspection Templates<HelpHint>Create and manage templates for different inspection types.</HelpHint></h2>
       </div>
       <button @click="openCreateModal" class="btn-create">Create New Template</button>
     </div>

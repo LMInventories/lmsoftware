@@ -160,12 +160,34 @@ class Property(db.Model):
         }
 
 
+class ReportType(db.Model):
+    """A company's own name for a kind of job. See services/report_types.py."""
+    __tablename__ = 'report_types'
+
+    id          = db.Column(db.Integer, primary_key=True)
+    name        = db.Column(db.String(60), nullable=False, unique=True)   # also the row in Standard rates
+    base_type   = db.Column(db.String(30), nullable=False)               # the built-in type it works like
+    pdf_title   = db.Column(db.String(80))                               # blank = the name
+    invoice_label = db.Column(db.String(80))                             # blank = the name
+    active      = db.Column(db.Boolean, nullable=False, default=True)
+    sort_order  = db.Column(db.Integer, nullable=False, default=0)
+    created_at  = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+
+    def to_dict(self, in_use=None):
+        d = {'id': self.id, 'name': self.name, 'base_type': self.base_type, 'pdf_title': self.pdf_title or '',
+             'invoice_label': self.invoice_label or '', 'active': bool(self.active), 'sort_order': self.sort_order}
+        if in_use is not None:
+            d['in_use'] = in_use
+        return d
+
+
 class Inspection(db.Model):
     __tablename__ = 'inspections'
 
     id                      = db.Column(db.Integer, primary_key=True)
     property_id             = db.Column(db.Integer, db.ForeignKey('properties.id'), nullable=False, index=True)
     inspection_type         = db.Column(db.String(50), nullable=False)
+    report_type_id          = db.Column(db.Integer, db.ForeignKey('report_types.id', ondelete='SET NULL'), nullable=True)
     status                  = db.Column(db.String(20), default='created', index=True)
     source_inspection_id    = db.Column(db.Integer, db.ForeignKey('inspections.id'), nullable=True)
 
@@ -231,6 +253,7 @@ class Inspection(db.Model):
             'client_id':               self.property.client_id if self.property else None,
             'client_name':             self.property.client.name if self.property and self.property.client else None,
             'inspection_type':         self.inspection_type,
+            'report_type_id':          self.report_type_id,
             'status':                  self.status,
             'source_inspection_id':    self.source_inspection_id,
             'inspector_id':            self.inspector_id,

@@ -1,6 +1,7 @@
 
 .form-textarea { min-height: 80px; resize: vertical; font-family: inherit; }
 <script setup>
+import HelpHint from '../../components/ui/HelpHint.vue'
 import { ref, onMounted } from 'vue'
 import api from '../../services/api'
 
@@ -228,11 +229,7 @@ onMounted(load)
 
     <div class="fs-header">
       <div>
-        <h2 class="fs-title set-banner">Heads-Up Report Sections</h2>
-        <p class="fs-subtitle">
-          These sections appear on <strong>Heads-Up Reports</strong> only.
-          Build Yes / No / N/A question sets that give agents an instant snapshot of a property's condition.
-        </p>
+        <h2 class="fs-title set-banner">Heads-Up Report Sections<HelpHint>These sections appear on <strong>Heads-Up Reports</strong> only. Build Yes / No / N/A question sets that give agents an instant snapshot of a property's condition.</HelpHint></h2>
       </div>
       <button @click="save" :disabled="saving || !dirty" class="btn-save">
         {{ saving ? 'Saving…' : dirty ? 'Save Changes' : 'Saved ✓' }}

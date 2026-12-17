@@ -1,4 +1,5 @@
 <script setup>
+import HelpHint from '../ui/HelpHint.vue'
 import { ref, computed, watch, onMounted } from 'vue'
 import api from '../../services/api'
 import { usePanelToggles } from '../../composables/usePanelToggles'
@@ -197,8 +198,7 @@ onMounted(() => { fetchClients(); fetchSysSettings() })
     <!-- Page title -->
     <div class="rs-title-row">
       <div>
-        <h2 class="set-banner">Report Customisation</h2>
-        <p class="rs-subtitle">Per-client branding, colours, orientation, and disclaimers.</p>
+        <h2 class="set-banner">Report Customisation<HelpHint>Per-client branding, colours, orientation, and disclaimers.</HelpHint></h2>
       </div>
     </div>
 

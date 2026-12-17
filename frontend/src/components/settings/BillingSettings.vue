@@ -1,4 +1,5 @@
 <script setup>
+import HelpHint from '../ui/HelpHint.vue'
 import { ref, computed, onMounted } from 'vue'
 import api from '../../services/api'
 
@@ -35,6 +36,7 @@ async function load() {
     jobLabels.value = Object.entries(s.data.job_labels || {}).map(([job, wording]) => ({ job, wording }))
     clients.value = p.data.map(c => ({ ...c, open: false, draft: { ...BLANK, ...(c.profile || {}) } }))
     card.value = r.data.lines
+    try { reportTypes.value = (await api.getReportTypes()).data.types } catch { /* the page still works without them */ }
   } catch (e) { fail(e) } finally { loading.value = false }
 }
 onMounted(load)
@@ -103,7 +105,11 @@ async function sendTest(c) {
   } catch (e) { fail(e) } finally { testing.value = '' }
 }
 
-const jobs = computed(() => [...new Set(card.value.map(l => l.job))])
+const reportTypes = ref([])         // the company's own report types: each is a row in Standard rates
+const jobs = computed(() => [...new Set([
+  ...reportTypes.value.filter(t => t.active).map(t => t.name),
+  ...card.value.map(l => l.job),
+])])
 const sizes = ['Studio', '1', '2', '3', '4', '5', '6', '7', '8']
 function feeAt(job, size) { return card.value.find(l => l.job === job && l.size === size) }
 function setFee(job, size, raw) {
@@ -131,8 +137,7 @@ async function saveCard() {
 
     <template v-else>
       <section class="bs-sec">
-        <h2>Invoice details</h2>
-        <p class="hint">These appear on every invoice. The logo, address and phone on invoices and emails come from Settings &gt; General.</p>
+        <h2>Invoice details<HelpHint>These appear on every invoice. The logo, address and phone on invoices and emails come from Settings &gt; General.</HelpHint></h2>
         <div class="grid">
           <label>Company name on invoices and emails<input v-model="settings.company_name" placeholder="Blank = the name in General settings" /></label>
           <label>Invoice page layout
@@ -163,8 +168,7 @@ async function saveCard() {
       </section>
 
       <section class="bs-sec">
-        <h2>Clients</h2>
-        <p class="hint">Who receives what, per client. Invoice and pre-inspection addresses are separate. Separate several addresses with commas.</p>
+        <h2>Clients<HelpHint>Who receives what, per client. Invoice and pre-inspection addresses are separate. Separate several addresses with commas.</HelpHint></h2>
         <div v-for="c in clients" :key="c.client_id" class="cl">
           <button class="cl-head" @click="toggleClient(c)" :aria-expanded="c.open">
             <span>{{ c.client_name }}</span>
@@ -275,8 +279,8 @@ async function saveCard() {
       </section>
 
       <section class="bs-sec">
-        <h2>Standard rates</h2>
-        <p class="hint">The fee per job and number of bedrooms. A blank cell means no rate, so the fee must be typed in on the Finance page.</p>
+        <h2>Standard rates<HelpHint>The fee for each report type, by number of bedrooms. A blank cell means no standard fee for that size. Add or rename report types in Settings &gt; Report types.</HelpHint></h2>
+        <p v-if="!jobs.length" class="hint">You have no report types yet, so there is nothing to price. Add one in Settings &gt; Report types and it will appear here.</p>
         <div class="tablewrap">
           <table class="rates">
             <thead><tr><th>Job</th><th v-for="s in sizes" :key="s">{{ s === 'Studio' ? 'Studio' : s + ' bed' }}</th></tr></thead>
@@ -298,13 +302,9 @@ async function saveCard() {
 
 <style scoped>
 .bs-sec { margin-bottom: var(--space-6); }
-h2 { font-size: var(--text-lg); font-weight: 700; margin: 0 0 var(--space-3); padding: 9px 14px; border-radius: var(--radius-sm); background: var(--g, var(--primary)); color: #fff; }
+h2 { font-size: var(--text-lg); font-weight: 600; margin: 0 0 var(--space-4); padding: 0 0 10px; border-bottom: 2px solid var(--g, var(--primary)); color: var(--text); }
 h3 { font-size: var(--text-base); font-weight: 600; margin: var(--space-4) 0 var(--space-2); color: var(--text); }
-h3.sub { padding: 6px 12px; border-left: 4px solid var(--c); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--bg); color: var(--ink); }
-h3.inv { --c: #6366f1; --bg: #eef2ff; --ink: #3730a3; }
-h3.pre { --c: #0d9488; --bg: #f0fdfa; --ink: #115e59; }
-h3.rates-h { --c: #d97706; --bg: #fffbeb; --ink: #92400e; }
-h3.test { --c: #64748b; --bg: #f1f5f9; --ink: #334155; }
+h3.sub { padding: 0 0 6px; border-bottom: 1px solid var(--border-light); font-size: var(--text-sm); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-label); }
 .hint { color: var(--text-muted); font-size: var(--text-sm); margin: 0 0 var(--space-3); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
 .grid .wide { grid-column: 1 / -1; }

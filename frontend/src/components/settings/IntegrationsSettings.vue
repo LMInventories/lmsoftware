@@ -1,4 +1,5 @@
 <script setup>
+import HelpHint from '../ui/HelpHint.vue'
 import { ref, computed, onMounted } from 'vue'
 import api from '../../services/api'
 
@@ -668,8 +669,7 @@ function handleConnect(integration) {
     <!-- Header -->
     <div class="section-header">
       <div>
-        <h2 class="set-banner">Integrations</h2>
-        <p class="section-sub">Connect InspectPro to the tools your team already uses. Free connections are available for the apps below — more coming soon.</p>
+        <h2 class="set-banner">Integrations<HelpHint>Connect InspectPro to the tools your team already uses. Free connections are available for the apps below — more coming soon.</HelpHint></h2>
       </div>
     </div>
 

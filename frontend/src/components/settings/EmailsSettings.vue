@@ -1,4 +1,5 @@
 <script setup>
+import HelpHint from '../ui/HelpHint.vue'
 import { ref, onMounted, computed } from 'vue'
 import api from '../../services/api'
 
@@ -203,10 +204,7 @@ function insertPlaceholder(ph) {
 
 <template>
   <div class="settings-section">
-    <h2 class="set-banner">Email Notifications</h2>
-    <p class="section-description">
-      Configure notification emails per client, set up clerk daily work summaries, and test your email connection.
-    </p>
+    <h2 class="set-banner">Email Notifications<HelpHint>Configure notification emails per client, set up clerk daily work summaries, and test your email connection.</HelpHint></h2>
 
     <!-- Tab bar -->
     <div class="tab-bar">

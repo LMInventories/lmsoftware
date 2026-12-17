@@ -1,4 +1,5 @@
 <script setup>
+import HelpHint from '../ui/HelpHint.vue'
 import { ref, onMounted } from 'vue'
 import api from '../../services/api'
 import { usePanelToggles } from '../../composables/usePanelToggles'
@@ -201,10 +202,7 @@ onMounted(fetchSettings)
   <div class="settings-section">
     <div class="section-header">
       <div>
-        <h2 class="set-banner">Company Information</h2>
-        <p class="section-description">
-          These details appear on automated emails and will eventually be used as the default branding for your InspectPro instance.
-        </p>
+        <h2 class="set-banner">Company Information<HelpHint>These details appear on automated emails and will eventually be used as the default branding for your InspectPro instance.</HelpHint></h2>
       </div>
     </div>
 

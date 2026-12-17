@@ -32,6 +32,34 @@ def report_name(t):
     return label if label.endswith('Report') else f'{label} Report'
 
 
+def _custom(inspection):
+    """The company's own report type for this inspection, or None."""
+    if getattr(inspection, 'report_type_id', None):
+        from services import report_types
+        return report_types.for_inspection(inspection)
+    return None
+
+
+def label_for(inspection):
+    """type_label, but in the company's own wording when the job was booked as one of its report types."""
+    custom = _custom(inspection)
+    return custom.name if custom else type_label(getattr(inspection, 'inspection_type', ''))
+
+
+def report_name_for(inspection):
+    """report_name, using the report type's PDF title when it has one."""
+    custom = _custom(inspection)
+    if custom:
+        from services import report_types
+        return report_types.pdf_title(custom)
+    return report_name(getattr(inspection, 'inspection_type', ''))
+
+
+def phrase_for(inspection):
+    custom = _custom(inspection)
+    return custom.name if custom else type_phrase(getattr(inspection, 'inspection_type', ''))
+
+
 def type_phrase(t):
     """Label for use before the word 'inspection' ('a Check In inspection',
     'a Midterm inspection') without doubling it up."""

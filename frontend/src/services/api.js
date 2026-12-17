@@ -143,6 +143,11 @@ const api = {
   changePassword(data) { return http.post('/api/users/me/change-password', data) },
 
   // ── Dashboard ─────────────────────────────────────────────────────────────
+  getReportTypes()          { return http.get('/api/report-types') },
+  createReportType(d)       { return http.post('/api/report-types', d) },
+  updateReportType(id, d)   { return http.put(`/api/report-types/${id}`, d) },
+  deleteReportType(id)      { return http.delete(`/api/report-types/${id}`) },
+  getSetupStatus()     { return http.get('/api/setup/status').then(r => r.data) },
   getPlatformStatus() { return http.get('/api/platform/status') },
   getDashboardStats() { return http.get('/api/dashboard/stats') },
 

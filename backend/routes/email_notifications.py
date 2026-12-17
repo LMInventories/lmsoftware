@@ -666,9 +666,9 @@ def schedule_clerk_summaries(app):
                 with app.app_context():
                     _platform_link.push_usage(_dt.now(_tz.utc).date() - _td(days=1))     # yesterday, now complete
 
-            scheduler.add_job(_platform_sync_job, IntervalTrigger(minutes=5), next_run_time=_dt.now(_tz.utc))
+            scheduler.add_job(_platform_sync_job, IntervalTrigger(minutes=1), next_run_time=_dt.now(_tz.utc))
             scheduler.add_job(_platform_usage_job, CronTrigger(hour=1, minute=10, timezone='Europe/London'))
-            print('[platform] linked to the InspectPro Platform: syncing every 5 minutes')
+            print('[platform] linked to the InspectPro Platform: syncing every minute')
 
         scheduler.start()
         print(f'[email] clerk summary scheduler started — fires at {hour:02d}:{minute:02d} Europe/London')

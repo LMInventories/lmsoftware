@@ -1,4 +1,5 @@
 <script setup>
+import HelpHint from '../ui/HelpHint.vue'
 import { ref, computed, onMounted } from 'vue'
 import api from '../../services/api'
 
@@ -85,11 +86,7 @@ onMounted(() => { loadPlatform(); checkApiKeys(); loadUsage() })
 
 <template>
   <div class="settings-section">
-    <h2 class="set-banner">Transcription Settings</h2>
-    <p v-if="!customer" class="section-description">
-      Configure AI and human typist settings. The AI Typist uses OpenAI Whisper for transcription
-      and Claude for intelligent report filling.
-    </p>
+    <h2 class="set-banner">Transcription Settings<HelpHint v-if="!customer">Configure AI and human typist settings. The AI Typist uses OpenAI Whisper for transcription and Claude for intelligent report filling.</HelpHint></h2>
 
     <!-- Company view: AI access banner + two cost tiles -->
     <template v-if="customer">
@@ -274,7 +271,7 @@ onMounted(() => { loadPlatform(); checkApiKeys(); loadUsage() })
 
     <!-- PDF Import cost estimate -->
     <div v-if="!customer" class="pdf-panel">
-      <h3>PDF Import — Cost per Inspection</h3>
+      <h3 class="set-sub">PDF Import — Cost per Inspection</h3>
       <p class="pdf-intro">
         Importing a PDF report uses Claude Sonnet to extract rooms, items and conditions
         (plus a second AI pass when "Smart redistribution" is selected). Actual token usage

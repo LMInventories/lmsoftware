@@ -1,4 +1,5 @@
 <script setup>
+import HelpHint from '../ui/HelpHint.vue'
 import { ref, onMounted } from 'vue'
 import api from '../../services/api'
 import { useToast } from '../../composables/useToast'
@@ -115,12 +116,7 @@ function removeResp(r) {
   <div class="actions-page">
 
     <div class="page-intro">
-      <h2 class="set-banner">Actions &amp; Liabilities</h2>
-      <p>
-        Define the action tags that can be assigned to items in Check Out reports,
-        and the responsibility parties that can be held liable.
-        These appear in the Actions picker on each room item.
-      </p>
+      <h2 class="set-banner">Actions &amp; Liabilities<HelpHint>Define the action tags that can be assigned to items in Check Out reports, and the responsibility parties that can be held liable. These appear in the Actions picker on each room item.</HelpHint></h2>
     </div>
 
     <div v-if="loading" class="loading-state">Loading…</div>

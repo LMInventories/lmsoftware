@@ -1,6 +1,7 @@
 
 .form-textarea { min-height: 80px; resize: vertical; font-family: inherit; }
 <script setup>
+import HelpHint from '../../components/ui/HelpHint.vue'
 import { ref, onMounted } from 'vue'
 import api from '../../services/api'
 
@@ -243,11 +244,7 @@ onMounted(load)
     <!-- ── Header ─────────────────────────────────────────────────────────── -->
     <div class="fs-header">
       <div>
-        <h2 class="fs-title set-banner">Fixed Sections</h2>
-        <p class="fs-subtitle">
-          These sections appear on <strong>every</strong> inspection report.
-          Configure columns per section, then add rows (items) for each.
-        </p>
+        <h2 class="fs-title set-banner">Fixed Sections<HelpHint>These sections appear on <strong>every</strong> inspection report. Configure columns per section, then add rows (items) for each.</HelpHint></h2>
       </div>
       <button @click="save" :disabled="saving || !dirty" class="btn-save">
         {{ saving ? 'Saving…' : dirty ? 'Save Changes' : 'Saved ✓' }}

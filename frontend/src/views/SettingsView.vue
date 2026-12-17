@@ -123,6 +123,16 @@ const groupColour = computed(() => {
 
 <!-- Every settings page fills the pane the same way, so the banners are all one length -->
 <style>
+/* One type scale for every settings page, whatever each page's own styles say:
+   page title 18, sub-heading 13 (capitals), card title 15, body 14, labels 13 */
+.sv-pane { font-size: 14px; line-height: 1.5; }
+.sv-pane h2.set-banner, .sv-pane .bs-sec > h2, .sv-pane .settings-section > h2.set-banner { font-size: 18px !important; font-weight: 600 !important; line-height: 1.3; margin: 0 0 16px !important; padding: 0 0 10px !important; border-radius: 0 !important; background: none !important; color: var(--text) !important; border-bottom: 2px solid var(--g, var(--primary)) !important; }
+.sv-pane h3.set-sub, .sv-pane h3.sub { font-size: 13px !important; font-weight: 600 !important; text-transform: uppercase; letter-spacing: .05em; color: var(--text-label) !important; background: none !important; border: none !important; border-bottom: 1px solid var(--border-light) !important; border-radius: 0 !important; padding: 0 0 6px !important; margin: 20px 0 12px !important; }
+.sv-pane h3:not(.set-sub):not(.sub) { font-size: 15px; font-weight: 600; color: var(--text); }
+.sv-pane p, .sv-pane td, .sv-pane th, .sv-pane li { font-size: 14px; }
+.sv-pane input:not([type=checkbox]):not([type=radio]):not([type=color]), .sv-pane select, .sv-pane textarea { font-size: 14px !important; }
+.sv-pane label { font-size: 13px; }
+.sv-pane .hh-pop { font-size: 13px; }
 .sv-pane > * { width: 100%; max-width: none !important; box-sizing: border-box; }
 .sv-pane .section-header, .sv-pane .fs-header { flex-wrap: wrap; }
 .sv-pane .section-header > div:first-child, .sv-pane .fs-header > div:first-child { flex: 1 1 100%; min-width: 0; }

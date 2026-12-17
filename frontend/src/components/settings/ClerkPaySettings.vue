@@ -1,4 +1,5 @@
 <script setup>
+import HelpHint from '../ui/HelpHint.vue'
 import { ref, computed, onMounted, nextTick } from 'vue'
 import api from '../../services/api'
 import ClerkPayRuleForm from './ClerkPayRuleForm.vue'
@@ -117,11 +118,7 @@ async function remove(r) {
 
 <template>
   <div class="cp">
-    <h2 class="set-banner">Clerk pay</h2>
-    <p class="hint">
-      Manage what each role or person is paid for a job. Set a rate for everyone, for a role, or for one person,
-      and narrow it by client, job type or bedrooms where you need to.
-    </p>
+    <h2 class="set-banner">Clerk pay<HelpHint>Manage what each role or person is paid for a job. Set a rate for everyone, for a role, or for one person, and narrow it by client, job type or bedrooms where you need to.</HelpHint></h2>
 
     <div v-if="msg" class="msg ok" role="status">{{ msg }}</div>
     <div v-if="error" class="msg bad" role="alert">{{ error }}</div>

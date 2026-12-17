@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import api from '../../services/api'
 
 const saving      = ref(false)
@@ -9,6 +9,20 @@ const usage       = ref(null)
 const usagePeriod = ref(30)
 const usageLoading = ref(false)
 const expandedInsp = ref(new Set())
+
+// A company's own server (not L&M's): this page shows its AI access and what transcription costs it
+const platformInfo = ref({})
+const customer = computed(() => !!platformInfo.value.customer)
+async function loadPlatform() {
+  try { platformInfo.value = (await api.getPlatformStatus()).data || {} } catch {}
+}
+const aiAccess = computed(() => {
+  const p = platformInfo.value
+  if (!p.linked) return { ok: false, text: 'Not connected to InspectPro yet' }
+  return p.ai_enabled
+    ? { ok: true,  text: 'Included in your plan' }
+    : { ok: false, text: 'Not included in your plan. Contact InspectPro to add it.' }
+})
 
 const settings = ref({
   turnaroundTime: '24',
@@ -60,19 +74,60 @@ function toggleInsp(id) {
   expandedInsp.value = s
 }
 
-onMounted(() => { checkApiKeys(); loadUsage() })
+onMounted(() => { loadPlatform(); checkApiKeys(); loadUsage() })
 </script>
 
 <template>
   <div class="settings-section">
     <h2 class="set-banner">Transcription Settings</h2>
-    <p class="section-description">
+    <p v-if="customer" class="section-description">
+      Whether AI transcription is part of your plan, and what it has cost this period.
+    </p>
+    <p v-else class="section-description">
       Configure AI and human typist settings. The AI Typist uses OpenAI Whisper for transcription
       and Claude for intelligent report filling.
     </p>
 
+    <!-- Company view: AI access + transcription costs -->
+    <div v-if="customer" class="usage-panel">
+      <h3 class="set-sub">AI transcription</h3>
+      <p>
+        <span>{{ aiAccess.ok ? '✅' : '⛔' }}</span>
+        <strong> {{ aiAccess.ok ? 'Included' : 'Not available' }}</strong> — {{ aiAccess.text }}
+      </p>
+      <div class="usage-header">
+        <h3 class="set-sub">Transcription costs</h3>
+        <div class="usage-period">
+          <label>Period:</label>
+          <select v-model="usagePeriod" @change="loadUsage" class="period-select">
+            <option :value="7">Last 7 days</option>
+            <option :value="30">Last 30 days</option>
+            <option :value="90">Last 90 days</option>
+            <option :value="365">Last 12 months</option>
+          </select>
+        </div>
+      </div>
+      <div v-if="usageLoading" class="usage-loading">Loading…</div>
+      <div v-else-if="usage" class="billing-panel">
+        <div><span class="billing-label">Minutes processed</span><strong>{{ usage.audio_minutes }}</strong> mins</div>
+        <div>
+          <span class="billing-label">Your rate</span>
+          <strong v-if="usage.billing">{{ formatGBP(usage.billing.rate_per_min_gbp) }}</strong>
+          <strong v-else>Not set yet</strong>
+          <span v-if="usage.billing"> per minute, charged pro rata</span>
+        </div>
+        <div>
+          <span class="billing-label">Cost this period</span>
+          <strong v-if="usage.billing">{{ formatGBP(usage.billing.billed_gbp) }}</strong>
+          <strong v-else>—</strong>
+          <span v-if="usage.billing"> ({{ usage.audio_minutes }} mins × {{ formatGBP(usage.billing.rate_per_min_gbp) }})</span>
+        </div>
+      </div>
+      <div v-else class="usage-empty">Usage is not available right now.</div>
+    </div>
+
     <!-- API Key Status -->
-    <div class="api-status-panel">
+    <div v-if="!customer" class="api-status-panel">
       <h3 class="set-sub">AI Service Status</h3>
       <div class="api-status-grid">
         <div class="api-status-item" :class="apiStatus.openai">
@@ -110,7 +165,7 @@ onMounted(() => { checkApiKeys(); loadUsage() })
     </div>
 
     <!-- Usage & Cost Tracker -->
-    <div class="usage-panel">
+    <div v-if="!customer" class="usage-panel">
       <div class="usage-header">
         <h3 class="set-sub">Usage &amp; Cost Estimate</h3>
         <div class="usage-period">
@@ -230,7 +285,7 @@ onMounted(() => { checkApiKeys(); loadUsage() })
     </div>
 
     <!-- PDF Import cost estimate -->
-    <div class="pdf-panel">
+    <div v-if="!customer" class="pdf-panel">
       <h3>📄 PDF Import — Cost per Inspection</h3>
       <p class="pdf-intro">
         Importing a PDF report uses Claude Sonnet to extract rooms, items and conditions

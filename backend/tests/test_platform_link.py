@@ -37,7 +37,7 @@ def test_not_linked_changes_nothing(app):
     assert platform.is_linked() is False and platform.cached_config() is None
     assert platform.suspended() is False and platform.ai_allowed() is True and platform.transcription_rate() is None
     assert platform.gate('POST', '/api/transcribe/room') is None
-    assert platform.status() == {'linked': False}
+    assert platform.status() == {'linked': False, 'customer': False}
     assert platform.refresh() is None and platform.push_usage(date.today()) is False
 
 
@@ -145,3 +145,15 @@ def test_push_usage_sends_the_day_to_the_platform(app, monkeypatch):
     assert platform.push_usage(date(2026, 12, 15)) is True
     assert sent['url'] == 'https://admin.example.test/api/instance/usage' and sent['auth'] == 'Bearer shh'
     assert sent['body']['day'] == '2026-12-15'
+
+
+def test_customer_profile_starts_blank(app, monkeypatch):
+    """A company's own server (INSTANCE_PROFILE=customer) starts with none of L&M's sections, fees or addresses."""
+    from routes import fixed_sections as fs
+    from services import billing, profile
+    assert profile.is_customer() is False
+    assert fs._start(fs.DEFAULT_FIXED_SECTIONS) == fs.DEFAULT_FIXED_SECTIONS      # L&M unchanged
+    monkeypatch.setenv('INSTANCE_PROFILE', 'customer')
+    assert profile.is_customer() is True
+    assert fs._start(fs.DEFAULT_HEADS_UP_SECTIONS) == []
+    assert platform.status() == {'linked': False, 'customer': True}

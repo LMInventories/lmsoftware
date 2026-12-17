@@ -61,6 +61,10 @@ _DEFAULT_SETTINGS = {
     'email_dry_run':  False,    # replaces the sheet's TEST MODE cell
 }
 
+from services import profile as _profile
+if _profile.is_customer():      # another company's server: none of L&M's addresses
+    _DEFAULT_SETTINGS.update({'invoice_email': '', 'invoice_website': '', 'default_bcc': ''})
+
 
 # ── Settings ─────────────────────────────────────────────────────────────────
 
@@ -220,7 +224,7 @@ def seed_defaults() -> dict:
         card = RateCard(name='Standard rates', kind='customer', is_default=True)
         db.session.add(card)
         db.session.flush()
-        for job, sizes in _STARTING_RATES.items():
+        for job, sizes in ({} if _profile.is_customer() else _STARTING_RATES).items():
             for size, fee in sizes.items():
                 db.session.add(RateCardLine(rate_card_id=card.id, job=job, size=size, fee=fee))
         created['rate_card'] = True

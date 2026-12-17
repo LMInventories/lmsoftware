@@ -630,7 +630,8 @@ def _setup_database():
 
     from models import SectionPreset
     import json as _json
-    for _preset_data in _MIDTERM_PRESETS:
+    from services import profile as _profile
+    for _preset_data in ([] if _profile.is_customer() else _MIDTERM_PRESETS):
         exists = SectionPreset.query.filter_by(name=_preset_data['name']).first()
         if not exists:
             _preset = SectionPreset(
@@ -642,6 +643,8 @@ def _setup_database():
             db.session.add(_preset)
             print(f"Seeded section preset: {_preset_data['name']}")
     db.session.commit()
+
+    _customer_cleanup()
 
     # ── Seed (only on a completely empty database) ───────────────────────────────
     if User.query.count() == 0:
@@ -670,6 +673,11 @@ def _setup_database():
 
         db.session.add_all([admin, manager, clerk, typist, ai_typist])
         db.session.flush()
+
+        if _profile.is_customer():      # another company's server: sign-in users only, no L&M-flavoured demo client
+            db.session.commit()
+            print("✅ Database seeded (users only).")
+            return
 
         client = Client(
             name='Yellands Estates',
@@ -714,6 +722,42 @@ def _setup_database():
             print("✅ AI Typist account created.")
         else:
             print("Database ready.")
+
+
+def _customer_cleanup():
+    """Once, on a customer server that was first started before it had a blank profile: remove what it
+    inherited from L&M (starting rate-card fees, section presets, the demo client, L&M's addresses).
+    Never touches anything with an inspection attached, and does nothing on L&M's own server."""
+    from services import profile
+    if not profile.is_customer():
+        return
+    import json as _j
+    from models import (SystemSetting, SectionPreset, RateCard, RateCardLine, Client, Property, Inspection)
+    if SystemSetting.query.filter_by(key='customer_profile_cleaned').first():
+        return
+    try:
+        card = RateCard.query.filter_by(is_default=True, kind='customer').first()
+        if card:
+            RateCardLine.query.filter_by(rate_card_id=card.id).delete()
+        SectionPreset.query.filter(SectionPreset.name.in_([
+            'Standard Midterm Room', 'Midterm Bathroom / Ensuite', 'Midterm Kitchen', 'Midterm Balcony / Terrace'])).delete(synchronize_session=False)
+        row = SystemSetting.query.filter_by(key='billing_settings').first()
+        if row and row.value:
+            data = _j.loads(row.value)
+            for k in ('invoice_email', 'invoice_website', 'default_bcc'):
+                if 'lminventories' in (data.get(k) or ''):
+                    data[k] = ''
+            row.value = _j.dumps(data)
+        demo = Client.query.filter_by(name='Yellands Estates', email='info@yellands.co.uk').first()
+        if demo and not Inspection.query.filter_by(client_id=demo.id).first():
+            Property.query.filter_by(client_id=demo.id).delete()
+            db.session.delete(demo)
+        db.session.add(SystemSetting(key='customer_profile_cleaned', value='1'))
+        db.session.commit()
+        print('[customer profile] removed inherited starter data')
+    except Exception as exc:
+        db.session.rollback()
+        print(f'[customer profile] cleanup skipped: {exc}')
 
 
 # ── Scheduler (runs outside create_app so it starts once, not per worker) ────

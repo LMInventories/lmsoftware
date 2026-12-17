@@ -36,7 +36,7 @@ MAX_CHUNK_CHARS   = 5_000   # target chars per chunk (smaller → less JSON outp
 MAX_TOKENS_SINGLE = 16384   # generous ceiling for single calls
 MAX_TOKENS_CHUNK  = 8192    # per-chunk ceiling — full model output capacity
 MIN_IMAGE_PX      = 100     # skip images smaller than 100 px in either dimension
-MAX_IMAGES_TOTAL  = 150     # hard cap to avoid runaway S3 uploads
+MAX_IMAGES_TOTAL  = 500     # hard cap to avoid runaway S3 uploads (a full 14-section inventory has ~270)
 
 # Scanned/flattened-page fallback — see _rasterize_page_fallback.
 MIN_PAGE_TEXT_CHARS_FALLBACK = 40    # per-page (not whole-document like MIN_TEXT_CHARS) —
@@ -87,49 +87,100 @@ _ROOM_HEADER_RE = re.compile(
 )
 
 
-def _page_text_spans(page):
-    """Return list of (fitz.Rect, text_string) for all text spans on a page."""
+def _page_lines(page):
+    """Return [(fitz.Rect, text, is_bold)] — one entry per text LINE, spans joined.
+
+    Some PDF writers split a line into many spans ("Ref", " ", "#8" or "8.", " ENTRANCE",
+    "&", "HALLWAY"), so span-by-span matching never sees a whole caption or heading.
+    """
     try:
         import fitz
-        spans = []
+        out = []
         for block in page.get_text('dict').get('blocks', []):
             if block.get('type') != 0:
                 continue
             for line in block.get('lines', []):
-                for span in line.get('spans', []):
-                    txt = span.get('text', '').strip()
-                    if txt:
-                        spans.append((fitz.Rect(span['bbox']), txt))
-        return spans
+                spans = [sp for sp in line.get('spans', []) if sp.get('text', '').strip()]
+                if not spans:
+                    continue
+                txt = re.sub(r'\s+', ' ', ''.join(sp['text'] for sp in line['spans'])).strip()
+                if not txt:
+                    continue
+                bold = any((bool(sp.get('flags', 0) & 16) or 'bold' in sp.get('font', '').lower())
+                           for sp in spans)
+                out.append((fitz.Rect(line['bbox']), txt, bold))
+        return out
     except Exception:
         return []
 
 
+def _page_text_spans(page):
+    """(fitz.Rect, text) for every text line on the page (see _page_lines)."""
+    return [(r, t) for r, t, _ in _page_lines(page)]
+
+
+def _ref_from_text(txt):
+    m = _REF_RE.search(txt)
+    if not m:
+        return None
+    num = next(g for g in m.groups() if g is not None)
+    return num.lstrip('0') or '0'
+
+
 def _extract_image_ref(page, xref, text_spans, margin=70):
     """
-    Try to find a photo reference number in text near the image at xref on this page.
-    margin is in PDF points (~25 mm at 72 dpi).
-    Returns a normalised string like '1', '2', … or None.
+    Find the photo reference ("Ref #8.1" → '8.1') belonging to the image at xref.
+
+    Captions sit directly under their photo, so the nearest matching line below the image
+    (and horizontally within it) wins; then one above it. Only if neither exists does it
+    fall back to anything within `margin` points — which can pick up a neighbour's caption.
     """
     try:
         img_rects = page.get_image_rects(xref)
         if not img_rects:
             return None
         ir = img_rects[0]
-        candidates = []
+        best = None   # (distance, ref)
+        for span_rect, txt in text_spans:
+            ref = _ref_from_text(txt)
+            if not ref:
+                continue
+            cx = (span_rect.x0 + span_rect.x1) / 2
+            if not (ir.x0 - 6 <= cx <= ir.x1 + 6):
+                continue
+            below = span_rect.y0 - ir.y1
+            above = ir.y0 - span_rect.y1
+            if -4 <= below <= 40:
+                dist = max(below, 0)
+            elif -4 <= above <= 40:
+                dist = 100 + max(above, 0)
+            else:
+                continue
+            if best is None or dist < best[0]:
+                best = (dist, ref)
+        if best:
+            return best[1]
         for span_rect, txt in text_spans:
             h_overlap = span_rect.x0 < ir.x1 + margin and span_rect.x1 > ir.x0 - margin
             v_near    = (ir.y0 - margin) < span_rect.y1 and span_rect.y0 < (ir.y1 + margin)
             if h_overlap and v_near:
-                candidates.append(txt)
-        for txt in candidates:
-            m = _REF_RE.search(txt)
-            if m:
-                num = next(g for g in m.groups() if g is not None)
-                return num.lstrip('0') or '0'
+                ref = _ref_from_text(txt)
+                if ref:
+                    return ref
     except Exception:
         pass
     return None
+
+
+# "8. ENTRANCE & HALLWAY (CONT.)" → "ENTRANCE & HALLWAY": drop the section number and the
+# continuation marker so a heading compares equal to the room's own name.
+_HEADING_NUM_RE  = re.compile(r'^\d{1,3}\.\s*(?=[A-Za-z(])')
+_HEADING_CONT_RE = re.compile(r"\s*\(?\s*cont(?:inued|\.|'?d)?\s*\.?\s*\)?\s*$", re.I)
+
+
+def _heading_text(txt):
+    t = _HEADING_NUM_RE.sub('', (txt or '').strip())
+    return _HEADING_CONT_RE.sub('', t).strip()
 
 
 PROMPT_TEMPLATE = """You are extracting structured data from a UK property inspection report (inventory or check-in) for a Check Out system.
@@ -498,6 +549,12 @@ def _rasterize_page_fallback(page, page_num, prefix):
         return None
 
 
+def _photo_order(e):
+    """Reading order on the page: row by row (photos in a row can differ by a point or two
+    in y), left to right."""
+    return (e.get('page') or 0, round((e.get('y') or 0.0) / 8), e.get('x') or 0.0)
+
+
 def _extract_pdf_images(raw_bytes, job_id, page_texts=None):
     """
     Extract embedded images from a PDF and upload to S3.
@@ -604,12 +661,14 @@ def _extract_pdf_images(raw_bytes, job_id, page_texts=None):
                     page_had_image = True
 
                     img_y = None
+                    img_x = None
                     is_full_page = False
                     try:
                         ir_list = page.get_image_rects(xref)
                         if ir_list:
                             ir = ir_list[0]
                             img_y = ir.y0
+                            img_x = ir.x0
                             pr = page.rect
                             is_full_page = (pr.width > 0 and pr.height > 0
                                              and ir.width  >= 0.95 * pr.width
@@ -625,7 +684,7 @@ def _extract_pdf_images(raw_bytes, job_id, page_texts=None):
                         continue   # don't add to room images
 
                     ref = _extract_image_ref(page, xref, text_spans)
-                    entries.append({'url': url, 'ref': ref, 'y': img_y, 'page': page_num})
+                    entries.append({'url': url, 'ref': ref, 'y': img_y, 'x': img_x, 'page': page_num})
                 except Exception as e:
                     print(f'[pdf-import] image xref {xref} extract error: {e}')
 
@@ -648,6 +707,7 @@ def _extract_pdf_images(raw_bytes, job_id, page_texts=None):
                     total += 1
 
             if entries:
+                entries.sort(key=_photo_order)
                 page_images[page_num] = entries
         doc.close()
     except Exception as e:
@@ -704,7 +764,7 @@ def _room_name_on_page(rname_norm, page_text):
         stripped = line.strip()
         if not stripped or len(stripped) > 80:
             continue
-        line_norm = _norm_room(stripped)
+        line_norm = _norm_room(_heading_text(stripped))
         if not line_norm:
             continue
         if line_norm == rname_norm:
@@ -739,21 +799,13 @@ def _find_fixed_section_pages(raw_bytes, page_texts):
         for pn in range(len(doc)):
             if _is_toc_page(page_texts.get(pn, '')):
                 continue
-            for block in doc[pn].get_text('dict').get('blocks', []):
-                if block.get('type') != 0:
+            for rect, txt, is_bold in _page_lines(doc[pn]):
+                txt = _heading_text(txt)
+                if not txt or len(txt) > 60 or not is_bold:
                     continue
-                for line in block.get('lines', []):
-                    for span in line.get('spans', []):
-                        txt = span.get('text', '').strip()
-                        if not txt or len(txt) > 60:
-                            continue
-                        is_bold = (bool(span.get('flags', 0) & 16)
-                                   or 'bold' in span.get('font', '').lower())
-                        if not is_bold:
-                            continue
-                        for sec_type, pat in _PATTERNS.items():
-                            if sec_type not in result and pat.match(txt):
-                                result[sec_type] = (pn, fitz.Rect(span['bbox']).y0)
+                for sec_type, pat in _PATTERNS.items():
+                    if sec_type not in result and pat.match(txt):
+                        result[sec_type] = (pn, rect.y0)
             if len(result) == len(_PATTERNS):
                 break
     except Exception as e:
@@ -796,24 +848,11 @@ def _find_room_positions(raw_bytes, page_texts, room_names):
         # Pre-scan all pages — collect (rect, txt, norm, is_bold) per page
         page_span_data = {}
         for pn in range(len(doc)):
-            page_dict = doc[pn].get_text('dict')
             entries = []
-            for block in page_dict.get('blocks', []):
-                if block.get('type') != 0:
+            for rect, txt, is_bold in _page_lines(doc[pn]):
+                if len(txt) > 80:
                     continue
-                for line in block.get('lines', []):
-                    for span in line.get('spans', []):
-                        txt = span.get('text', '').strip()
-                        if not txt or len(txt) > 80:
-                            continue
-                        # Bold detection: PDF flag bit 4 OR font name contains "bold"
-                        # (ReportLab embeds Helvetica-Bold whose name reliably
-                        # contains "bold", so the font-name check is the primary
-                        # signal for L&M PDFs; the flag is a fallback for others)
-                        is_bold = (bool(span.get('flags', 0) & 16)
-                                   or 'bold' in span.get('font', '').lower())
-                        entries.append((fitz.Rect(span['bbox']), txt,
-                                        _norm_room(txt), is_bold))
+                entries.append((rect, txt, _norm_room(_heading_text(txt)), is_bold))
             page_span_data[pn] = entries
 
         def _matches(txt_norm, rname_norm):
@@ -871,8 +910,47 @@ def _find_room_positions(raw_bytes, page_texts, room_names):
     return result
 
 
+_PAGE_HEADING_RE = re.compile(r'^(\d{1,3})\.\s*(?=[A-Za-z(])(.*)$')
+
+
+def _page_section_headings(page_texts):
+    """{page_num: (section_number, title)} for pages that open with a numbered heading such as
+    "8. ENTRANCE & HALLWAY" or "8. ENTRANCE & HALLWAY (CONT.)" — the layout of most inventory
+    systems, where every section (summaries, keys, meters, rooms) shares one numbering."""
+    out = {}
+    for pn, text in (page_texts or {}).items():
+        if _is_toc_page(text):
+            continue
+        for line in [ln.strip() for ln in (text or '').splitlines() if ln.strip()][:4]:
+            m = _PAGE_HEADING_RE.match(line)
+            if m and len(line) <= 80:
+                out[pn] = (int(m.group(1)), _heading_text(line))
+                break
+    return out
+
+
+def _section_room_map(page_headings, claude_rooms):
+    """{section_number: room_name}: which of Claude's rooms each numbered heading is. Headings
+    that are not rooms (Condition Summary, Keys, Health & Safety …) are left out, so their
+    photos can never be filed under a room."""
+    rooms = [(r.get('name', ''), _norm_room(r.get('name', ''))) for r in (claude_rooms or [])]
+    rooms = [(n, k) for n, k in rooms if n and k]
+    out = {}
+    for _, (num, title) in sorted(page_headings.items()):
+        if num in out:
+            continue
+        tk = _norm_room(title)
+        hit = next((n for n, k in rooms if k == tk), None)
+        if hit is None and len(tk) >= 4:
+            hit = next((n for n, k in rooms if len(k) >= 4 and (k.startswith(tk) or tk.startswith(k))), None)
+        if hit:
+            out[num] = hit
+    return out
+
+
 def _map_images_to_rooms(page_texts, page_images, claude_rooms=None,
-                          room_positions=None, room_index_map=None):
+                          room_positions=None, room_index_map=None,
+                          section_room_map=None, page_headings=None):
     """
     Associate extracted images with rooms.
 
@@ -892,32 +970,48 @@ def _map_images_to_rooms(page_texts, page_images, claude_rooms=None,
     if not page_images:
         return {}, []
 
+    room_photos, unmatched = _map_images_pass(
+        page_texts, page_images, claude_rooms, room_positions, room_index_map,
+        section_room_map, page_headings)
+    # Back to document order: the direct-assignment passes and the page heuristic run
+    # separately, so each room's list is otherwise "refs first, then everything else".
+    for lst in list(room_photos.values()) + [unmatched]:
+        lst.sort(key=_photo_order)
+    return room_photos, unmatched
+
+
+def _map_images_pass(page_texts, page_images, claude_rooms, room_positions, room_index_map,
+                     section_room_map, page_headings):
     room_photos: dict = {}
     unmatched: list   = []
 
     # ── Pass 1: direct Ref #X.Y assignment ───────────────────────────────
+    # X is the section number when the PDF numbers its headings ("8. ENTRANCE & HALLWAY"),
+    # otherwise the room's position in the report (L&M's own PDFs).
+    ref_rooms = section_room_map or room_index_map
     page_images_remaining: dict = {}
-    if room_index_map:
-        for page_num, entries in page_images.items():
-            leftover = []
-            for entry in entries:
-                ref = entry.get('ref') or ''
-                assigned = False
-                if '.' in str(ref):
-                    try:
-                        room_idx  = int(str(ref).split('.')[0])
-                        room_name = room_index_map.get(room_idx)
-                        if room_name:
-                            room_photos.setdefault(room_name, []).append(entry)
-                            assigned = True
-                    except (ValueError, IndexError):
-                        pass
-                if not assigned:
-                    leftover.append(entry)
-            if leftover:
-                page_images_remaining[page_num] = leftover
-    else:
-        page_images_remaining = page_images
+    for page_num, entries in page_images.items():
+        leftover = []
+        # A numbered page heading ("8. ENTRANCE & HALLWAY (CONT.)") settles every photo on
+        # that page that has no better ref of its own.
+        page_room = None
+        if section_room_map and page_headings and page_num in page_headings:
+            page_room = section_room_map.get(page_headings[page_num][0])
+        for entry in entries:
+            ref = str(entry.get('ref') or '')
+            room_name = None
+            if ref_rooms and '.' in ref:
+                try:
+                    room_name = ref_rooms.get(int(ref.split('.')[0]))
+                except ValueError:
+                    pass
+            room_name = room_name or page_room
+            if room_name:
+                room_photos.setdefault(room_name, []).append(entry)
+            else:
+                leftover.append(entry)
+        if leftover:
+            page_images_remaining[page_num] = leftover
 
     if not page_images_remaining:
         return room_photos, unmatched
@@ -1294,10 +1388,16 @@ def _run_import_job(job_id, api_key, extracted_text, pdf_b64, template_structure
                 # Pass ALL page_images to room mapping (no pre-separation).
                 # This avoids the fragile first_room_page fallback from causing
                 # room photos to be silently lost.
+                page_headings = _page_section_headings(pt)
+                section_room_map = _section_room_map(page_headings, parsed.get('rooms', []))
+                if section_room_map:
+                    print(f'[pdf-import] job {job_id}: numbered sections → rooms: {section_room_map}')
                 room_photos, unmatched_photos = _map_images_to_rooms(
                     pt, page_images, parsed.get('rooms', []),
                     room_positions=room_positions,
                     room_index_map=room_index_map,
+                    section_room_map=section_room_map,
+                    page_headings=page_headings,
                 )
                 total = sum(len(v) for v in room_photos.values()) + len(unmatched_photos)
                 print(f'[pdf-import] job {job_id}: mapped {total} photos → '
@@ -1325,6 +1425,12 @@ def _run_import_job(job_id, api_key, extracted_text, pdf_b64, template_structure
                         keys_photos.append(entry)
                     elif sec_type == 'meter_readings':
                         meter_photos.append(entry)
+                    elif section_room_map and pn in page_headings:
+                        # A numbered section that is not a room (Fire Door Safety, Health &
+                        # Safety …): its photos belong to no room, so don't file them as
+                        # the first room's overview.
+                        print(f'[pdf-import] job {job_id}: skipped photo from '
+                              f'section {page_headings[pn][1]!r} (not a room)')
                     else:
                         overview_photos.append(entry)
 

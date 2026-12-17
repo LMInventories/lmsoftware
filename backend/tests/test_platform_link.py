@@ -157,3 +157,15 @@ def test_customer_profile_starts_blank(app, monkeypatch):
     assert profile.is_customer() is True
     assert fs._start(fs.DEFAULT_HEADS_UP_SECTIONS) == []
     assert platform.status() == {'linked': False, 'customer': True}
+
+
+def test_a_second_process_sees_settings_saved_by_another(app, monkeypatch):
+    """With several server processes only one runs the sync; the others must pick up what it saved."""
+    link(monkeypatch, {'status': 'active', 'ai_enabled': False})
+    assert platform.ai_allowed() is False            # this process has now loaded the old settings
+    row = SystemSetting.query.filter_by(key=platform.CONFIG_KEY).first()
+    row.value = json.dumps({'status': 'active', 'ai_enabled': True})     # another process saved new ones
+    db.session.commit()
+    assert platform.ai_allowed() is False            # still inside the reload window
+    monkeypatch.setattr(platform, 'RELOAD_SECONDS', -1)
+    assert platform.ai_allowed() is True             # window over: re-read, so the change shows

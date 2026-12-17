@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import threading
+import time
 from datetime import date, datetime, timedelta
 
 import requests
@@ -18,7 +19,8 @@ import requests
 log = logging.getLogger(__name__)
 CONFIG_KEY = 'platform_config'
 _lock = threading.Lock()
-_cache = {'loaded': False, 'config': None}
+_cache = {'loaded': False, 'config': None, 'at': 0.0}
+RELOAD_SECONDS = 15     # each server process re-reads the saved settings this often, so changes reach every process
 
 
 def is_linked() -> bool:
@@ -35,9 +37,9 @@ def cached_config():
     """The last settings we received (memory, then the saved copy). Never touches the network, so it is safe on every request."""
     if not is_linked():
         return None
-    if not _cache['loaded']:
+    if not _cache['loaded'] or time.time() - _cache['at'] > RELOAD_SECONDS:
         with _lock:
-            if not _cache['loaded']:
+            if not _cache['loaded'] or time.time() - _cache['at'] > RELOAD_SECONDS:
                 from models import SystemSetting
                 row = SystemSetting.query.filter_by(key=CONFIG_KEY).first()
                 try:
@@ -45,11 +47,12 @@ def cached_config():
                 except ValueError:
                     _cache['config'] = None
                 _cache['loaded'] = True
+                _cache['at'] = time.time()
     return _cache['config']
 
 
 def reset_cache():
-    _cache.update(loaded=False, config=None)
+    _cache.update(loaded=False, config=None, at=0.0)
 
 
 def refresh():
@@ -71,7 +74,7 @@ def refresh():
     db.session.add(row)
     db.session.commit()
     with _lock:
-        _cache.update(loaded=True, config=config)
+        _cache.update(loaded=True, config=config, at=time.time())
     return config
 
 

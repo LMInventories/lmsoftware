@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import api from '../../services/api'
+import HelpHint from '../ui/HelpHint.vue'
 
 const types = ref([])
 const baseTypes = ref([])
@@ -60,11 +61,7 @@ async function remove(t) {
 
 <template>
   <div class="rt">
-    <h2 class="set-banner">Report Types</h2>
-    <p class="hint">
-      Name the jobs you do in your own words. Each report type chooses how it behaves, the title on its PDF and
-      the wording on its invoice, and then gets its own row in Billing &amp; invoices &gt; Standard rates.
-    </p>
+    <h2 class="set-banner">Report Types<HelpHint>Name the jobs you do in your own words. Each report type chooses how it behaves, the title on its PDF and the wording on its invoice, and then gets its own row in Billing &amp; invoices &gt; Standard rates.</HelpHint></h2>
 
     <div v-if="msg" class="rt-msg ok" role="status">{{ msg }}</div>
     <div v-if="error" class="rt-msg bad" role="alert">{{ error }}</div>
@@ -132,7 +129,6 @@ async function remove(t) {
 </template>
 
 <style scoped>
-.rt .hint { color: var(--text-label); margin: 0 0 var(--space-4); }
 .rt-msg { padding: 10px 14px; border-radius: var(--radius-sm); margin-bottom: var(--space-3); font-size: var(--text-sm); }
 .rt-msg.ok { background: #dcfce7; color: #166534; } .rt-msg.bad { background: #fef2f2; color: #b91c1c; }
 .rt-empty { padding: 14px 16px; background: var(--bg-subtle); border-radius: var(--radius-sm); color: var(--text-label); margin-bottom: var(--space-3); }

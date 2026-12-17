@@ -15,7 +15,7 @@ import MidtermSectionsSettings from './settings/MidtermSectionsSettings.vue'
 import HeadsUpSectionsSettings from './settings/HeadsUpSectionsSettings.vue'
 
 // One colour per sidebar group, so the groups are easy to tell apart
-const GROUP_COLOURS = ['#6366f1', '#7c3aed', '#0d9488', '#b45309', '#be185d']
+const GROUP_COLOURS = ['#4a6491', '#6b5b8c', '#3e7a75', '#8f6a3f', '#8c5570']
 
 const GROUPS = [
   { label: 'Company', tabs: [
@@ -97,7 +97,7 @@ const groupColour = computed(() => {
 .sv-rail { padding: var(--space-3) var(--space-2); border-right: 1px solid var(--border-light); background: var(--bg-subtle); display: flex; flex-direction: column; gap: var(--space-4); }
 .sv-group { display: flex; flex-direction: column; gap: 1px; }
 .sv-group > .sv-tab { margin-left: 4px; border-left: 2px solid var(--g); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
-.sv-group-label { padding: 6px 10px; margin-bottom: 4px; border-radius: var(--radius-sm); background: var(--g); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #fff; }
+.sv-group-label { padding: 6px 10px; margin-bottom: 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted, #64748b); }
 .sv-tab { text-align: left; padding: 7px 10px; border: none; border-radius: var(--radius-sm); background: none; font: inherit; font-size: var(--text-sm); font-weight: 500; color: var(--text-label); cursor: pointer; }
 .sv-tab:hover { background: #fff; color: var(--text); }
 .sv-tab.on { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
@@ -106,8 +106,8 @@ const groupColour = computed(() => {
 .sv-picker { display: none; }
 
 /* Page titles and main section headings, the same banners as Billing & invoices */
-.sv-pane :deep(h2.set-banner) { padding: 9px 14px; border-radius: var(--radius-sm); background: var(--g, var(--primary)); color: #fff; font-size: var(--text-lg); }
-.sv-pane :deep(h3.set-sub) { padding: 6px 12px; border-left: 4px solid var(--g, #6366f1); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: color-mix(in srgb, var(--g, #6366f1) 10%, #fff); color: color-mix(in srgb, var(--g, #6366f1) 70%, #000); }
+.sv-pane :deep(h2.set-banner) { padding: 0 0 10px; margin: 0 0 var(--space-4); border-bottom: 2px solid var(--g, var(--primary)); color: var(--text); font-size: var(--text-lg); font-weight: 600; }
+.sv-pane :deep(h3.set-sub) { padding: 0 0 6px; border-bottom: 1px solid var(--border-light); font-size: var(--text-sm); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-label); }
 
 .sv-pane { padding: var(--space-5) var(--space-6); min-height: 400px; min-width: 0; }
 

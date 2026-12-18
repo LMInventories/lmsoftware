@@ -104,6 +104,11 @@ _TRANSCRIPT_CORRECTIONS = [
     # Normalise "please delete" variants (hyphen / spacing) — the only phrase
     # that deletes an item; see _EDIT_TRIGGERS.
     (_re.compile(r'\bplease-delete\b', _re.I),    'please delete'),
+    # "Delete item" / "Delete this item" is the clerk-facing delete command (it survives
+    # Whisper better than a polite "please"). Map it onto the canonical phrase so every
+    # prompt rule and the deterministic backstops below keep working unchanged.
+    # Deliberately NOT a bare "delete" — that must never delete anything.
+    (_re.compile(r'\bdelete\s+(?:this\s+)?item\b', _re.I), 'please delete'),
     # "barbs (and taps)" → "baths" (Whisper mishearing of "Baths" ahead of
     # "Bath & Taps" / "Baths and Taps" — observed causing a "please delete" for
     # that item to go unmatched and the following item's content to bleed in)
@@ -636,7 +641,12 @@ _NO_FABRICATION_RULE = (
     'recognise and correctly spell/route words the clerk actually spoke — they are never a menu '
     'of things to add. If the clerk said "white painted door, white painted frame" and nothing '
     'else, the output must describe ONLY the door and the frame — no handle, hinges, lock, or '
-    'any other fitting may appear anywhere in the output unless spoken aloud in THIS transcript.'
+    'any other fitting may appear anywhere in the output unless spoken aloud in THIS transcript.\n'
+    'THE SAME APPLIES TO WHOLE ITEMS — the item list is NOT a checklist to complete. If the clerk '
+    'never named an item (e.g. dictated only extractor, hob, oven and boiler), that item MUST be '
+    'absent from the output: no entry, no "Tested for power", no "In good order", no guessed '
+    'description such as "White washing machine". Clerks skip items on purpose and remove unused '
+    'ones themselves later; an invented entry is always worse than a missing one.'
 )
 
 def _multi_component_rule(field_names: str) -> str:
@@ -700,6 +710,8 @@ _EDIT_TRIGGERS = [
     # ordinary descriptive content ("serial number not seen") and fired too
     # easily by accident — "please delete" doesn't occur in normal dictation.
     ('please delete',          'delete',    None),
+    ('delete this item',       'delete',    None),
+    ('delete item',            'delete',    None),
     # Sub-item command — treat transcript content as a new sub-item
     ('add sub item',           'add_sub',   None),
     # Additional Item command (Check Out only) — creates a brand-new custom
@@ -2007,6 +2019,61 @@ def _strip_unspoken_fabrication(filled: dict, transcript: str) -> dict:
     return out
 
 
+_ITEM_NAME_STOPWORDS = {'and', 'the', 'for', 'with', 'of'}
+
+
+def _word_stem(w: str) -> str:
+    w = w.lower()
+    if w.endswith('es') and len(w) > 4:
+        return w[:-2]
+    if w.endswith('s') and len(w) > 3:
+        return w[:-1]
+    return w
+
+
+def _drop_unspoken_items(filled: dict, transcript: str, items: list) -> dict:
+    """
+    Deterministic guard against the model filling items the clerk never mentioned
+    (INS-325: Washing Machine / Dishwasher / Fridge-Freezer came back with invented
+    descriptions and "Tested for power" / "In good order" although the dictation only
+    covered extractor, hob, oven and boiler — the model completed the typical appliance
+    set from the item list).
+
+    An entry survives only if at least one content word of its item name appears in the
+    transcript, allowing singular/plural and fuzzy matches (Whisper mishearings such as
+    "sealing" for "Ceiling"). Entries that carry _delete are left alone.
+    """
+    if not isinstance(filled, dict) or not transcript:
+        return filled
+    names = {str(i.get('id')): (i.get('name') or '') for i in (items or [])}
+    spoken = {_word_stem(w) for w in _re.findall(r"[a-z]+", transcript.lower().replace("sealing", "ceiling"))}
+    if not spoken:
+        return filled
+
+    def spoken_match(name: str) -> bool:
+        words = [_word_stem(w) for w in _re.findall(r"[a-z]+", name.lower())
+                 if len(w) >= 3 and w not in _ITEM_NAME_STOPWORDS]
+        if not words:
+            return True
+        for w in words:
+            if w in spoken:
+                return True
+            for s in spoken:
+                if abs(len(s) - len(w)) <= 3 and len(s) >= 4 and \
+                        difflib.SequenceMatcher(None, w, s).ratio() >= 0.8:
+                    return True
+        return False
+
+    out = {}
+    for item_id, fields in filled.items():
+        name = names.get(str(item_id))
+        if name and isinstance(fields, dict) and not fields.get('_delete') and not spoken_match(name):
+            print(f'[unspoken-item-guard] dropped "{name}" ({item_id}) — never mentioned in transcript')
+            continue
+        out[item_id] = fields
+    return out
+
+
 _SUBITEM_TRIGGER_RE = _re.compile(
     r'\badd\s+(?:a\s+)?sub[\s-]?items?\b|\b(?:next\s+)?sub[\s-]?item\b', _re.IGNORECASE
 )
@@ -2697,6 +2764,20 @@ def _fill_room_with_subitem_retry(fill_fn, full_transcript, section_name, items,
             unmatched_deletes, cross_duplicates = retry_unmatched, retry_duplicates
         else:
             print(f'[{fn_name}] retry did not improve — keeping original')
+
+    # "Please delete" is the one explicit delete command, and the detector only fires on a
+    # clear, unambiguous name match — so when the model still hasn't emitted the delete after
+    # the retry (INS-325: "Built-in storage, please delete" / "Smoke alarms, please delete" /
+    # "baths and taps please delete" were left unapplied), apply it here rather than leaving
+    # the item to be filled or just flagged.
+    for d in unmatched_deletes:
+        item = d['item']
+        print(f'[{fn_name}] auto-applying unmatched "please delete" → "{item.get("name", "?")}"')
+        filled[str(item.get('id'))] = {'name': item.get('name', ''), '_delete': True}
+    if unmatched_deletes:
+        applied = {str(d['item'].get('id')) for d in unmatched_deletes}
+        missing_items = [i for i in missing_items if str(i.get('id')) not in applied]
+    unmatched_deletes = []
 
     ambiguous = []
     for s in shortfall_items:
@@ -4094,6 +4175,8 @@ def transcribe_room():
             # Safety net for fabricated hardware (e.g. "chrome handle" invented on a door/frame
             # item never mentioned aloud) — see _strip_unspoken_fabrication's docstring.
             filled = _strip_unspoken_fabrication(filled, full_transcript)
+            # Drop whole items the clerk never mentioned (model completing a typical item set).
+            filled = _drop_unspoken_items(filled, full_transcript, items)
             if is_check_out:
                 filled = _strip_trailing_full_stops(filled)
         else:

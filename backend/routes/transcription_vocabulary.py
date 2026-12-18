@@ -225,7 +225,7 @@ _WHISPER_BASE = (
     'UK property inventory inspection dictation. '
     'Vocabulary: serial number, skirting board, coving, architrave, induction hob, extractor fan, '
     'UPVC, double glazed, thermostatic, TRV, fair wear and tear, in good order. '
-    'Commands to preserve exactly: "Please Delete", "Add sub item", "Additional item", '
+    'Commands to preserve exactly: "Delete item", "Please Delete", "Add sub item", "Additional item", '
     '"Add additional item", "Return to", "Amend description", "Amend condition", '
     '"Add to description", "Add to condition", "Amend", "Add".'
 )

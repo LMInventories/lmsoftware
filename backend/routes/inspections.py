@@ -893,6 +893,14 @@ def update_inspection(inspection_id):
             print(f'[property-template] bake failed (non-fatal): {_bake_err}')
             traceback.print_exc()
 
+    # ── Completed Check Out → refresh the next Check In booked from it ───────
+    if going_complete and inspection.inspection_type == 'check_out' and inspection.report_data:
+        try:
+            with db.session.begin_nested():
+                _seed_pending_dependants(inspection)
+        except Exception as _seed_err:
+            print(f'[reseed] check-out dependants failed (non-fatal): {_seed_err}')
+
     # ── Commit all field changes first ───────────────────────────────────────
     # Status is saved before PDF generation so a slow/failing PDF never blocks
     # or rolls back the status update.
@@ -2764,16 +2772,28 @@ _LAYOUT_META_KEYS = ('_customRooms', '_roomNames', '_hiddenRooms', '_hiddenFixed
 
 
 def _seed_pending_dependants(source):
-    """When `source` (a Check In) completes, seed any not-yet-started inspection
-    that was created from it before it had report_data — they were waiting on
-    this layout. Called after the source has been baked, so they share its template."""
-    pending = Inspection.query.filter(
+    """When `source` completes, seed any not-yet-started inspection booked from it.
+
+    Check In / Inventory source: only inspections created before it had
+    report_data (they were waiting on its layout). Called after the source has
+    been baked, so they share its template.
+
+    Check Out source: a Check In / Inventory booked "working from" the Check
+    Out before it was attended was seeded from the Check Out's unworked copy of
+    the previous Check In, so it is re-seeded now with what the clerk recorded.
+    Only while the clerk has not started it (created/assigned) — anything typed
+    into it on the web before then is replaced."""
+    from_check_out = source.inspection_type == 'check_out'
+    q = Inspection.query.filter(
         Inspection.source_inspection_id == source.id,
         Inspection.status.in_(('created', 'assigned')),
-        Inspection.report_data.is_(None),
-    ).all()
-    for dep in pending:
+    )
+    if not from_check_out:
+        q = q.filter(Inspection.report_data.is_(None))
+    for dep in q.all():
         if dep.inspection_type in ('midterm', 'damage_report', 'heads_up'):
+            continue
+        if from_check_out and dep.inspection_type not in ('check_in', 'inventory'):
             continue
         transformed = _transform_report_data(source.inspection_type, dep.inspection_type,
                                              source.report_data, target_template_id=source.template_id)

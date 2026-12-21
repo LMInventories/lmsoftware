@@ -183,6 +183,28 @@ def is_backdated(inspection) -> bool:
 _UNSET = object()
 
 
+def additional_fee_of(bill) -> Decimal:
+    """The extra charged on a job (0 when none). Added to the job's fee before the client's uplift."""
+    return money(getattr(bill, 'additional_fee', None))
+
+
+def additional_clerk_fee_of(bill) -> Decimal:
+    """The set amount paid to the clerk on top of their normal pay for this job (0 when none)."""
+    return money(getattr(bill, 'additional_clerk_fee', None))
+
+
+def invoiced_fee(inspection, *, bills=None, default=_UNSET) -> tuple[Optional[Decimal], str, Decimal]:
+    """(fee + additional fee, source, additional fee). The first is None when the job has no rate.
+
+    The invoice, Finance and the earnings figures use this. Clerk pay keeps using the plain fee."""
+    from models import InspectionBilling
+    fee, source = fee_for_inspection(inspection, bills=bills, default=default)
+    bill = (bills.get(inspection.id) if bills is not None
+            else InspectionBilling.query.filter_by(inspection_id=inspection.id).first())
+    extra = additional_fee_of(bill)
+    return (money(fee) + extra if fee is not None else None), source, extra
+
+
 def fee_for_inspection(inspection, *, bills=None, default=_UNSET) -> tuple[Optional[Decimal], str]:
     """(fee, source) for a job: a typed-in fee wins, otherwise the client's card, otherwise the default.
 

@@ -159,6 +159,7 @@ watch(
     lifecycleSuggestion.value = null
     noCheckInFound.value = false
     overrideTemplate.value = false
+    sourceChosenByHand.value = false
     form.value.source_inspection_id = null
     // A template picked for one type must never carry over to another type
     // (e.g. an Inventory template silently attached to a Heads Up Report).
@@ -175,58 +176,12 @@ watch(
       if (form.value.inspection_type !== iType) return
       propertyHistory.value = res.data
 
-      if (iType === 'check_out') {
-        // Only look for the most recent Check In (not inventory/check_out)
-        const source = res.data.find(h =>
-          h.id !== undefined && h.inspection_type === 'check_in'
-        )
-        if (source) {
-          const dateStr = source.conduct_date
-            ? new Date(source.conduct_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-            : new Date(source.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-          lifecycleSuggestion.value = {
-            sourceId: source.id,
-            sourceType: 'check_in',
-            sourceDateStr: dateStr,
-            label: 'Check In'
-          }
-          form.value.source_inspection_id = source.id
-        } else {
-          noCheckInFound.value = true
-          // Auto-switch to Damage Report — standalone type used when no Check In exists
-          form.value.inspection_type = 'damage_report'
-        }
-      } else if (iType === 'check_in') {
-        // Seed from most recent check_out with report data
-        let source = res.data.find(h =>
-          h.id !== undefined && h.inspection_type === 'check_out' && h.has_report_data
-        )
-        let sourceType = 'check_out'
-        let sourceLabel = 'Check Out'
-
-        // No Check Out on record — fall back to continuing from the most
-        // recent Check In instead (e.g. tenant never had a move-out done).
-        if (!source) {
-          source = res.data.find(h =>
-            h.id !== undefined && h.inspection_type === 'check_in' && h.has_report_data
-          )
-          sourceType = 'check_in'
-          sourceLabel = 'Check In'
-        }
-
-        if (source) {
-          const dateStr = source.conduct_date
-            ? new Date(source.conduct_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-            : new Date(source.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-          lifecycleSuggestion.value = {
-            sourceId: source.id,
-            sourceType,
-            sourceDateStr: dateStr,
-            label: sourceLabel,
-            noCheckOut: sourceType === 'check_in'
-          }
-          form.value.source_inspection_id = source.id
-        }
+      if (iType === 'check_out' && !sourceCandidates.value.length) {
+        noCheckInFound.value = true
+        // Auto-switch to Damage Report — standalone type used when no Check In exists
+        form.value.inspection_type = 'damage_report'
+      } else {
+        applyDefaultSource()
       }
     } catch {
       // silent fail
@@ -235,6 +190,66 @@ watch(
     }
   }
 )
+
+// ── Which earlier report to work from ──────────────────────────────────
+// The choice follows the inspection's own date, not the order reports were created in: a Check Out
+// dated 09/01/2027 works from the Check In before that date, even if a later Check In (dated 2028)
+// was booked first. Every candidate stays selectable in the list.
+const sourceChosenByHand = ref(false)
+const _dayOf = h => (h.conduct_date || h.created_at || '').slice(0, 10)
+const _niceDate = h => {
+  const d = h.conduct_date || h.created_at
+  return d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'undated'
+}
+const _typeLabel = h => (h.inspection_type === 'check_out' ? 'Check Out' : 'Check In')
+
+const sourceCandidates = computed(() => {
+  const t = form.value.inspection_type
+  const list = propertyHistory.value || []
+  let pool = []
+  if (t === 'check_out') pool = list.filter(h => h.id !== undefined && h.inspection_type === 'check_in')
+  else if (t === 'check_in') pool = list.filter(h => h.id !== undefined && h.has_report_data &&
+    (h.inspection_type === 'check_out' || h.inspection_type === 'check_in'))
+  const when = form.value.conduct_date
+  return pool
+    .map(h => ({ ...h, day: _dayOf(h), after: !!when && _dayOf(h) > when }))
+    .sort((a, b) => b.day.localeCompare(a.day) || (a.inspection_type === 'check_out' ? -1 : 1))
+})
+
+function candidateLabel(c) {
+  return `${_typeLabel(c)} · ${_niceDate(c)}${c.reference_number ? ' · ' + c.reference_number : ''}${c.after ? ' (dated after this inspection)' : ''}`
+}
+
+function setSource(c) {
+  lifecycleSuggestion.value = {
+    sourceId: c.id,
+    sourceType: c.inspection_type,
+    sourceDateStr: _niceDate(c),
+    label: _typeLabel(c),
+    noCheckOut: form.value.inspection_type === 'check_in' && c.inspection_type === 'check_in'
+  }
+  form.value.source_inspection_id = c.id
+}
+
+function applyDefaultSource() {
+  const list = sourceCandidates.value
+  if (!list.length) { lifecycleSuggestion.value = null; form.value.source_inspection_id = null; return }
+  // newest report dated on or before this inspection; failing that, the closest one after it
+  const pick = list.find(c => !c.after) || list[list.length - 1]
+  setSource(pick)
+}
+
+function pickSource(id) {
+  const c = sourceCandidates.value.find(x => x.id === id)
+  if (!c) return
+  sourceChosenByHand.value = true
+  setSource(c)
+}
+
+// Changing the date re-picks the right report, unless it was chosen by hand
+watch(() => form.value.conduct_date, () => {
+  if (!sourceChosenByHand.value && propertyHistory.value.length && sourceCandidates.value.length) applyDefaultSource()
+})
 
 // ── Create-from-PDF modal ──────────────────────────────────────────────────
 // All PDF import state and logic lives in <PdfImportModal>. The parent only
@@ -872,6 +887,7 @@ function openModal() {
   }
   lifecycleSuggestion.value = null
   noCheckInFound.value = false
+  sourceChosenByHand.value = false
   propertyHistory.value = []
   showModal.value = true
 }
@@ -1584,11 +1600,17 @@ onMounted(async () => {
                 {{ lifecycleSuggestion.label }} ({{ lifecycleSuggestion.sourceDateStr }}).
                 You'll only need to note what changed.
               </p>
+              <label class="lc-pick" v-if="sourceCandidates.length > 1">
+                <span>Work from</span>
+                <select :value="lifecycleSuggestion.sourceId" @change="pickSource(Number($event.target.value))">
+                  <option v-for="c in sourceCandidates" :key="c.id" :value="c.id">{{ candidateLabel(c) }}</option>
+                </select>
+              </label>
               <label class="lc-checkbox">
                 <input
                   type="checkbox"
                   :checked="form.source_inspection_id === lifecycleSuggestion.sourceId"
-                  @change="form.source_inspection_id = $event.target.checked ? lifecycleSuggestion.sourceId : null"
+                  @change="sourceChosenByHand = true; form.source_inspection_id = $event.target.checked ? lifecycleSuggestion.sourceId : null"
                 />
                 <span>
                   Work from {{ lifecycleSuggestion.label }} report
@@ -2679,6 +2701,10 @@ onMounted(async () => {
 .ep-specs { gap: 9px; }
 .ep-time { margin-top: 8px; padding-top: 8px; border-top: 1px solid #f1f5f9; font-size: 11px; color: #94a3b8; font-weight: 600; }
 
+
+/* Choosing which earlier report to work from */
+.lc-pick { display: flex; align-items: center; gap: 10px; margin: 10px 0 6px; font-size: 13px; font-weight: 600; color: #475569; }
+.lc-pick select { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font: inherit; font-weight: 500; color: #1e293b; }
 
 /* Date input with calendar icon */
 .date-input-row {

@@ -519,6 +519,18 @@ def create_inspection():
     if _availability_overridden:
         log_activity(inspection.id, 'details_added', user_id=user.id, detail='Clerk availability overridden')
 
+    # ── A Check Out slotted in before a later, unstarted Check In ─────────
+    try:
+        _relinked = _relink_later_dependants(inspection)
+        if _relinked:
+            db.session.commit()
+            for _dep in _relinked:
+                log_activity(_dep.id, 'details_added', user_id=user.id,
+                             detail=f'Now works from the Check Out {inspection.reference_number or inspection.id}')
+    except Exception as _relink_err:
+        db.session.rollback()
+        print(f'[relink] non-fatal: {_relink_err}')
+
     # ── Auto-assign reference number if none was provided ─────────────────
     # The ID is only known after the first commit, so we persist it now so
     # it appears in the Inspection Detail view (and everywhere else).
@@ -2769,6 +2781,30 @@ def _contents_item_by_section(template_id):
 
 _LAYOUT_META_KEYS = ('_customRooms', '_roomNames', '_hiddenRooms', '_hiddenFixed',
                      '_roomOrder', '_importedRooms')
+
+
+def _relink_later_dependants(new_insp):
+    """A Check Out booked from an earlier Check In slots into the property's timeline: the next
+    Check In / Inventory dated after it, not yet started and still following that same earlier
+    report, now follows this Check Out instead. Its content is refreshed when the Check Out is
+    completed (see _seed_pending_dependants). Returns the inspections re-pointed."""
+    if (new_insp.inspection_type != 'check_out' or not new_insp.source_inspection_id
+            or not new_insp.conduct_date or not new_insp.property_id):
+        return []
+    nxt = (Inspection.query
+           .filter(Inspection.property_id == new_insp.property_id,
+                   Inspection.id != new_insp.id,
+                   Inspection.source_inspection_id == new_insp.source_inspection_id,
+                   Inspection.inspection_type.in_(('check_in', 'inventory')),
+                   Inspection.status.in_(('created', 'assigned')),
+                   Inspection.conduct_date.isnot(None),
+                   Inspection.conduct_date > new_insp.conduct_date)
+           .order_by(Inspection.conduct_date.asc(), Inspection.id.asc())
+           .first())
+    if nxt is None:
+        return []
+    nxt.source_inspection_id = new_insp.id
+    return [nxt]
 
 
 def _seed_pending_dependants(source):

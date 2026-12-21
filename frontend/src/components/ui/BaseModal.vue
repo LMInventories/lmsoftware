@@ -13,14 +13,15 @@ const openStack = []
 //       <BaseButton variant="primary" @click="save">Save</BaseButton>
 //     </template>
 //   </BaseModal>
-// Closes on Esc, the × button and a backdrop click (unless `persistent`).
+// Closes ONLY from inside: the × button or a button that sets v-model false (Cancel, Save...).
+// Clicking the backdrop or pressing Esc never closes it, so nothing typed is lost by accident.
 import { watch, onBeforeUnmount, ref, nextTick, useSlots, useId } from 'vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   title:      { type: String, default: '' },
   size:       { type: String, default: 'md' }, // sm 420 | md 560 | lg 760 | xl 1000
-  persistent: { type: Boolean, default: false }, // ignore backdrop click / Esc
+  persistent: { type: Boolean, default: false }, // kept for existing callers; modals are always rigid now
 })
 const emit = defineEmits(['update:modelValue', 'close'])
 const slots = useSlots()
@@ -35,10 +36,9 @@ function close() {
 }
 
 function onKey(e) {
-  if (e.key !== 'Escape' || props.persistent) return
-  if (openStack[openStack.length - 1] !== token) return
+  // Esc deliberately does nothing: only the ×, Cancel or a confirm button closes a dialog.
+  if (e.key !== 'Escape' || openStack[openStack.length - 1] !== token) return
   e.stopPropagation()
-  close()
 }
 
 function onOpen() {
@@ -71,7 +71,6 @@ onBeforeUnmount(onClosed)
       <div
         v-if="modelValue"
         class="ui-modal-overlay"
-        @mousedown.self="!persistent && close()"
       >
         <div
           ref="panel"

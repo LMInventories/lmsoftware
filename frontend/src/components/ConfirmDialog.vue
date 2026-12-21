@@ -5,7 +5,7 @@ const { visible, title, message, confirmText, cancelText, danger, confirm, cance
 
 <template>
   <Teleport to="body">
-    <div v-if="visible" class="modal-overlay confirm-overlay" @click.self="cancel">
+    <div v-if="visible" class="modal-overlay confirm-overlay">
       <div class="confirm-modal" role="alertdialog" aria-modal="true">
         <h3 v-if="title" class="confirm-title">{{ title }}</h3>
         <p class="confirm-message">{{ message }}</p>

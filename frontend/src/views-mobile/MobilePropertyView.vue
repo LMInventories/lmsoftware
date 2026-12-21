@@ -443,7 +443,7 @@ async function applyTemplateChange() {
     </div>
 
     <!-- Confirm finish dialog -->
-    <div v-if="showConfirm" class="mpv-overlay" @click.self="showConfirm = false">
+    <div v-if="showConfirm" class="mpv-overlay">
       <div class="mpv-confirm">
         <h3>Finish this inspection?</h3>
         <p>
@@ -465,7 +465,7 @@ async function applyTemplateChange() {
   </div>
 
   <!-- ══ CHANGE TEMPLATE SHEET ══════════════════════════════════════════ -->
-  <div v-if="showTemplateSheet" class="mpv-overlay" @click.self="showTemplateSheet = false">
+  <div v-if="showTemplateSheet" class="mpv-overlay">
     <div class="mpv-sheet">
       <div class="mpv-sheet-header">
         <h3 class="mpv-sheet-title">Change Template</h3>

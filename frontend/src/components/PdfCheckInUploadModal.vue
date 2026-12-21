@@ -259,7 +259,7 @@ async function save() {
 </script>
 
 <template>
-  <div class="pi-overlay" @click.self="emit('close')">
+  <div class="pi-overlay">
     <div class="pi-modal">
       <div class="pi-header">
         <h2>Upload Check In PDF</h2>

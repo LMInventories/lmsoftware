@@ -752,7 +752,7 @@ function buildReportHTML() {
 </script>
 
 <template>
-  <div class="pdf-overlay" @click.self="emit('close')">
+  <div class="pdf-overlay">
     <div class="pdf-modal">
 
       <div class="pdf-modal-hdr">

@@ -621,7 +621,7 @@ onMounted(() => fetchTemplate())
     <!-- ═══════════════════════════════════════════════════════════════════════
          MODAL: Add Section — choose Empty or From Preset
     ═══════════════════════════════════════════════════════════════════════════ -->
-    <div v-if="showAddSectionModal" class="modal-overlay" @click.self="showAddSectionModal = false">
+    <div v-if="showAddSectionModal" class="modal-overlay">
       <div class="modal modal-narrow">
         <div class="modal-header">
           <h2>Add Section</h2>
@@ -669,7 +669,7 @@ onMounted(() => fetchTemplate())
     <!-- ═══════════════════════════════════════════════════════════════════════
          MODAL: Preset Picker — multi-select + rename
     ═══════════════════════════════════════════════════════════════════════════ -->
-    <div v-if="showPresetPicker" class="modal-overlay" @click.self="showPresetPicker = false">
+    <div v-if="showPresetPicker" class="modal-overlay">
       <div class="modal modal-wide">
         <div class="modal-header">
           <div>
@@ -784,7 +784,7 @@ onMounted(() => fetchTemplate())
     <!-- ═══════════════════════════════════════════════════════════════════════
          MODAL: Save section as preset
     ═══════════════════════════════════════════════════════════════════════════ -->
-    <div v-if="showSavePresetModal" class="modal-overlay" @click.self="showSavePresetModal = null">
+    <div v-if="showSavePresetModal" class="modal-overlay">
       <div class="modal modal-narrow">
         <div class="modal-header">
           <h2>Save as Preset</h2>
@@ -851,7 +851,7 @@ onMounted(() => fetchTemplate())
     <!-- ═══════════════════════════════════════════════════════════════════════
          MODAL: Confirm delete preset
     ═══════════════════════════════════════════════════════════════════════════ -->
-    <div v-if="deletingPreset" class="modal-overlay" @click.self="deletingPreset = null">
+    <div v-if="deletingPreset" class="modal-overlay">
       <div class="modal modal-narrow">
         <div class="modal-header">
           <h2>Delete Preset</h2>
@@ -873,7 +873,7 @@ onMounted(() => fetchTemplate())
     <!-- ═══════════════════════════════════════════════════════════════════════
          MODAL: Add Item
     ═══════════════════════════════════════════════════════════════════════════ -->
-    <div v-if="showAddItemModal" class="modal-overlay" @click.self="showAddItemModal = null">
+    <div v-if="showAddItemModal" class="modal-overlay">
       <div class="modal modal-narrow">
         <div class="modal-header">
           <h2>Add Item</h2>
@@ -910,7 +910,7 @@ onMounted(() => fetchTemplate())
     <!-- ═══════════════════════════════════════════════════════════════════════
          MODAL: Edit Item
     ═══════════════════════════════════════════════════════════════════════════ -->
-    <div v-if="showEditItemModal" class="modal-overlay" @click.self="showEditItemModal = null">
+    <div v-if="showEditItemModal" class="modal-overlay">
       <div class="modal modal-narrow">
         <div class="modal-header">
           <h2>Edit Item</h2>

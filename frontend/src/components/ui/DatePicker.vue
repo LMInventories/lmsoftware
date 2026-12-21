@@ -58,7 +58,7 @@ const cells = computed(() => {
   for (let i = 0; i < lead; i++) out.push(null)
   for (let d = 1; d <= days; d++) {
     const v = iso(viewY.value, viewM.value, d)
-    out.push({ d, v, off: (props.min && v < props.min) || (props.max && v > props.max) })
+    out.push({ d, v, off: Boolean((props.min && v < props.min) || (props.max && v > props.max)) })
   }
   return out
 })
@@ -161,7 +161,7 @@ function pick(v) {
         </template>
       </div>
       <div class="dp-foot">
-        <button type="button" class="dp-link" :disabled="(min && todayIso() < min) || (max && todayIso() > max)" @click="pick(todayIso())">Today</button>
+        <button type="button" class="dp-link" :disabled="Boolean((min && todayIso() < min) || (max && todayIso() > max))" @click="pick(todayIso())">Today</button>
       </div>
     </div>
   </Teleport>

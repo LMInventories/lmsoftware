@@ -352,6 +352,16 @@ def _setup_database():
         _alter_column("client_billing_profiles.invoice_orientation",
                       "ALTER TABLE client_billing_profiles ADD COLUMN invoice_orientation VARCHAR(10)")
 
+    # inspection_billing.additional_clerk_fee — a set amount added to the clerk's pay for one job
+    if not column_exists('inspection_billing', 'additional_clerk_fee'):
+        _alter_column("inspection_billing.additional_clerk_fee",
+                      "ALTER TABLE inspection_billing ADD COLUMN additional_clerk_fee NUMERIC(10,2)")
+
+    # inspection_billing.additional_fee — an extra charge folded into the invoice amount
+    if not column_exists('inspection_billing', 'additional_fee'):
+        _alter_column("inspection_billing.additional_fee",
+                      "ALTER TABLE inspection_billing ADD COLUMN additional_fee NUMERIC(10,2)")
+
     # inspection_billing.excluded — test jobs the user has taken out of Finance
     if not column_exists('inspection_billing', 'excluded'):
         _alter_column("inspection_billing.excluded",

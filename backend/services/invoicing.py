@@ -296,7 +296,7 @@ def generate_invoice(inspection):
     client, profile = _profile_for(inspection)
     if client is None:
         return None, [], 'The job has no client.'
-    fee, _source = billing.fee_for_inspection(inspection)
+    fee, _source, _extra = billing.invoiced_fee(inspection)      # the fee plus any additional fee: one amount on the invoice
     if fee is None:
         return None, [], 'No fee is set for this job and size. Set one on the Finance page first.'
 

@@ -16,6 +16,7 @@ import { BaseModal, BaseButton } from '../components/ui'
 import InspectionHeader from '../components/inspection/InspectionHeader.vue'
 import BookingCard from '../components/inspection/BookingCard.vue'
 import PeopleCard from '../components/inspection/PeopleCard.vue'
+import AdditionalFeeCard from '../components/inspection/AdditionalFeeCard.vue'
 import PropertyCard from '../components/inspection/PropertyCard.vue'
 import ReportCard from '../components/inspection/ReportCard.vue'
 import ActivityTabs from '../components/inspection/ActivityTabs.vue'
@@ -672,6 +673,8 @@ onMounted(() => {
             :effective-mode="effectiveMode"
             :save-field="saveField"
           />
+          <AdditionalFeeCard v-if="canEdit && !authStore.isClient" :inspection-id="inspection.id" />
+          <AdditionalFeeCard v-if="canEdit && !authStore.isClient" kind="clerk" :inspection-id="inspection.id" />
         </div>
         <div class="idv-col">
           <PropertyCard

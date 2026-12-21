@@ -1063,6 +1063,8 @@ class InspectionBilling(db.Model):
     fee_source    = db.Column(db.String(10), default='rate_card', nullable=False)   # rate_card | manual
     paid_at       = db.Column(db.DateTime)
     excluded      = db.Column(db.Boolean, default=False, nullable=False)   # a test or non-job: left out of Finance entirely
+    additional_clerk_fee = db.Column(db.Numeric(10, 2))   # a set amount paid to the clerk on top of their normal pay for this job
+    additional_fee = db.Column(db.Numeric(10, 2))     # extra charged on top of the job's fee (distance, above and beyond): invoiced inside the one amount
     invoice_sent  = db.Column(db.Boolean, default=False, nullable=False)   # the sheet's "Invoice Generated?": marked by hand or by the app
 
 

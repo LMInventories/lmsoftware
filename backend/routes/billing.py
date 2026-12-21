@@ -420,13 +420,18 @@ def _ledger_row(insp, bills, invoices, rules=(), default=billing._UNSET) -> dict
     from services import clerk_pay
     prop = insp.property
     client = prop.client if prop else None
-    fee, source = billing.fee_for_inspection(insp, bills=bills, default=default)
+    base_fee, source = billing.fee_for_inspection(insp, bills=bills, default=default)
     bill = bills.get(insp.id)
+    extra = billing.additional_fee_of(bill)
+    fee = billing.money(base_fee) + extra if base_fee is not None else None     # what is invoiced
     when = insp.conduct_date or insp.scheduled_date
     invoice = invoices.get(insp.id)
     job = _job_for(insp.inspection_type, insp)
     pay = clerk_pay.clerk_pay(rules, insp.inspector, client.id if client else None, job,
-                              prop.bedrooms if prop else None, fee)
+                              prop.bedrooms if prop else None, base_fee)      # an extra charge does not change the tariff pay
+    clerk_extra = billing.additional_clerk_fee_of(bill)
+    if clerk_extra:
+        pay = (pay or billing.money(0)) + clerk_extra                           # the clerk's set extra goes on top
     return {
         'inspection_id': insp.id,
         'client':        _sheet_name(client) if client else '',
@@ -437,6 +442,8 @@ def _ledger_row(insp, bills, invoices, rules=(), default=billing._UNSET) -> dict
         'job':           job,
         'size':          billing.size_key(prop.bedrooms if prop else None),
         'fee':           float(fee) if fee is not None else None,
+        'additional_fee': float(extra) if extra else None,
+        'additional_clerk_fee': float(clerk_extra) if clerk_extra else None,
         'fee_source':    source,
         'clerk_pay':     float(pay) if pay is not None else None,
         'clerk_id':      insp.inspector_id,
@@ -600,7 +607,9 @@ def update_ledger_row(inspection_id):
 
     try:
         if 'fee' in data:
-            bill.fee = amount('fee')
+            typed = amount('fee')          # the grid shows fee + additional fee, so take the extra back out
+            extra_now = billing.additional_fee_of(bill)
+            bill.fee = max(typed - extra_now, billing.money(0)) if typed is not None else None
             bill.fee_source = 'manual' if bill.fee is not None else 'rate_card'
         if 'typing_fee' in data:
             bill.typing_fee = amount('typing_fee')
@@ -934,3 +943,81 @@ def send_test_email(client_id):
         return jsonify({'error': 'Choose invoice, pre_inspection or both.'}), 400
     billing.seed_defaults()
     return jsonify({'to': addresses, 'results': email_test.send_tests(client, addresses, kinds)})
+
+
+# ── Additional fee on one job ────────────────────────────────────────────────
+
+def _additional_dict(insp, bill, invoice) -> dict:
+    return {'amount': float(billing.additional_fee_of(bill)), 'locked': invoice is not None,
+            'invoice_status': invoice.status if invoice else None}
+
+
+@billing_bp.route('/additional-fee/<int:inspection_id>', methods=['GET'])
+@jwt_required()
+@require_admin_or_manager
+def get_additional_fee(inspection_id):
+    from models import Inspection, InspectionBilling
+    insp = db.get_or_404(Inspection, inspection_id)
+    bill = InspectionBilling.query.filter_by(inspection_id=insp.id).first()
+    return jsonify(_additional_dict(insp, bill, _invoice_for(insp.id)))
+
+
+@billing_bp.route('/additional-fee/<int:inspection_id>', methods=['PUT'])
+@jwt_required()
+@require_admin_or_manager
+def put_additional_fee(inspection_id):
+    """Set the extra charged on this job (a blank or 0 clears it). Locked once an invoice has been generated."""
+    from models import Inspection, InspectionBilling
+    insp = db.get_or_404(Inspection, inspection_id)
+    invoice = _invoice_for(insp.id)
+    if invoice is not None:
+        return jsonify({'error': 'An invoice has already been generated for this job, so the additional fee can no longer be changed.'}), 409
+    raw = (request.get_json() or {}).get('amount')
+    try:
+        value = billing.money(Decimal(str(raw))) if raw not in (None, '') else billing.money(0)
+    except InvalidOperation:
+        return jsonify({'error': 'The additional fee must be a number.'}), 400
+    if value < 0 or value > 100000:
+        return jsonify({'error': 'The additional fee must be between £0 and £100,000.'}), 400
+    bill = InspectionBilling.query.filter_by(inspection_id=insp.id).first()
+    if bill is None:
+        bill = InspectionBilling(inspection_id=insp.id)
+        db.session.add(bill)
+    bill.additional_fee = value if value else None
+    db.session.commit()
+    return jsonify(_additional_dict(insp, bill, None))
+
+
+# ── Additional clerk fee on one job ──────────────────────────────────────────
+
+@billing_bp.route('/additional-clerk-fee/<int:inspection_id>', methods=['GET'])
+@jwt_required()
+@require_admin_or_manager
+def get_additional_clerk_fee(inspection_id):
+    from models import Inspection, InspectionBilling
+    insp = db.get_or_404(Inspection, inspection_id)
+    bill = InspectionBilling.query.filter_by(inspection_id=insp.id).first()
+    return jsonify({'amount': float(billing.additional_clerk_fee_of(bill)), 'locked': False})
+
+
+@billing_bp.route('/additional-clerk-fee/<int:inspection_id>', methods=['PUT'])
+@jwt_required()
+@require_admin_or_manager
+def put_additional_clerk_fee(inspection_id):
+    """Set the amount paid to the clerk on top of their normal pay for this job (blank or 0 clears it)."""
+    from models import Inspection, InspectionBilling
+    insp = db.get_or_404(Inspection, inspection_id)
+    raw = (request.get_json() or {}).get('amount')
+    try:
+        value = billing.money(Decimal(str(raw))) if raw not in (None, '') else billing.money(0)
+    except InvalidOperation:
+        return jsonify({'error': 'The additional clerk fee must be a number.'}), 400
+    if value < 0 or value > 100000:
+        return jsonify({'error': 'The additional clerk fee must be between £0 and £100,000.'}), 400
+    bill = InspectionBilling.query.filter_by(inspection_id=insp.id).first()
+    if bill is None:
+        bill = InspectionBilling(inspection_id=insp.id)
+        db.session.add(bill)
+    bill.additional_clerk_fee = value if value else None
+    db.session.commit()
+    return jsonify({'amount': float(value), 'locked': False})

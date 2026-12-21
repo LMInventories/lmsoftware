@@ -589,7 +589,7 @@ onMounted(load)
 
   <!-- ── Create preset modal ───────────────────────────────────────────────── -->
   <Teleport to="body">
-    <div v-if="showCreatePreset" class="modal-overlay" @click.self="showCreatePreset = false">
+    <div v-if="showCreatePreset" class="modal-overlay">
       <div class="modal">
         <div class="modal-header">
           <h2>New Room Preset</h2>
@@ -621,7 +621,7 @@ onMounted(load)
   <Teleport to="body">
     <div v-if="colPicker !== null" class="picker-backdrop" @click="closeColPicker"></div>
 
-    <div v-if="itemModal" class="modal-overlay" @click.self="closeItemModal">
+    <div v-if="itemModal" class="modal-overlay">
       <div class="modal">
         <div class="modal-header">
           <h2>{{ itemModal.itemIndex === null ? 'Add Row' : 'Edit Row' }}</h2>

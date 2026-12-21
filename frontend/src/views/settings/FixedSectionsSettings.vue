@@ -402,7 +402,7 @@ onMounted(load)
     <!-- Close col picker if open when clicking outside -->
     <div v-if="colPicker !== null" class="picker-backdrop" @click="closeColPicker"></div>
 
-    <div v-if="itemModal" class="modal-overlay" @click.self="closeItemModal">
+    <div v-if="itemModal" class="modal-overlay">
       <div class="modal">
         <div class="modal-header">
           <h2>{{ itemModal.itemIndex === null ? 'Add Row' : 'Edit Row' }}</h2>

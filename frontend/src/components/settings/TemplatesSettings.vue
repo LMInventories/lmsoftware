@@ -152,7 +152,7 @@ onMounted(fetchTemplates)
 
   <!-- Create modal -->
   <Teleport to="body">
-    <div v-if="showCreateModal" class="modal-overlay" @click.self="showCreateModal = false">
+    <div v-if="showCreateModal" class="modal-overlay">
       <div class="modal">
         <div class="modal-header">
           <h2>New Template</h2>

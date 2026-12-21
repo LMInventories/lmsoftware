@@ -1,4 +1,5 @@
 <script setup>
+import DatePicker from '../ui/DatePicker.vue'
 import HelpHint from '../ui/HelpHint.vue'
 import { ref, computed, onMounted } from 'vue'
 import api from '../../services/api'
@@ -777,7 +778,7 @@ function handleConnect(integration) {
     </template>
 
     <!-- Google Sheets — Master Sheet config panel -->
-    <div v-if="showSheetsPanel" class="modal-overlay" @click.self="showSheetsPanel = false">
+    <div v-if="showSheetsPanel" class="modal-overlay">
       <div class="modal modal--wide">
         <h3>Google Sheets — Master Sheet</h3>
         <p class="modal-sub">
@@ -840,7 +841,7 @@ function handleConnect(integration) {
     </div>
 
     <!-- Google Sheets — Force Sync panel -->
-    <div v-if="showSheetsSyncPanel" class="modal-overlay" @click.self="showSheetsSyncPanel = false">
+    <div v-if="showSheetsSyncPanel" class="modal-overlay">
       <div class="modal modal--wide">
         <h3>Force Sync to Master Sheet</h3>
         <p class="modal-sub">
@@ -853,11 +854,7 @@ function handleConnect(integration) {
         <div class="config-fields" style="margin-top:16px;">
           <div class="config-field">
             <label>Sync inspections created from</label>
-            <input
-              v-model="sheetsSyncDate"
-              type="date"
-              class="config-input"
-            />
+            <DatePicker v-model="sheetsSyncDate" class="config-input" />
             <p class="field-hint">Defaults to the last 30 days. Widen the range if you suspect older inspections are missing.</p>
           </div>
         </div>
@@ -894,7 +891,7 @@ function handleConnect(integration) {
     </div>
 
     <!-- Google Drive — Force Sync panel -->
-    <div v-if="showDrivePanel" class="modal-overlay" @click.self="showDrivePanel = false">
+    <div v-if="showDrivePanel" class="modal-overlay">
       <div class="modal modal--wide">
         <h3>Force Sync to Google Drive</h3>
         <p class="modal-sub">
@@ -905,11 +902,7 @@ function handleConnect(integration) {
         <div class="config-fields" style="margin-top:16px;">
           <div class="config-field">
             <label>Sync reports completed from</label>
-            <input
-              v-model="driveSyncDate"
-              type="date"
-              class="config-input"
-            />
+            <DatePicker v-model="driveSyncDate" class="config-input" />
             <p class="field-hint">Defaults to the last 30 days. Widen the range if you suspect older reports are missing.</p>
           </div>
         </div>
@@ -945,7 +938,7 @@ function handleConnect(integration) {
     </div>
 
     <!-- Slack — destination channel config panel -->
-    <div v-if="showSlackPanel" class="modal-overlay" @click.self="showSlackPanel = false">
+    <div v-if="showSlackPanel" class="modal-overlay">
       <div class="modal modal--wide">
         <h3>Slack — Notification Channel</h3>
         <p class="modal-sub">
@@ -997,7 +990,7 @@ function handleConnect(integration) {
     </div>
 
     <!-- Zapier — API key panel -->
-    <div v-if="showZapierPanel" class="modal-overlay" @click.self="showZapierPanel = false; zapierNewKey = ''">
+    <div v-if="showZapierPanel" class="modal-overlay">
       <div class="modal modal--wide">
         <h3>Zapier — API Key</h3>
         <p class="modal-sub">
@@ -1042,7 +1035,7 @@ function handleConnect(integration) {
     </div>
 
     <!-- Telegram — link panel -->
-    <div v-if="showTelegramPanel" class="modal-overlay" @click.self="showTelegramPanel = false">
+    <div v-if="showTelegramPanel" class="modal-overlay">
       <div class="modal modal--wide">
         <h3>Telegram Bot</h3>
         <p class="modal-sub">
@@ -1089,7 +1082,7 @@ function handleConnect(integration) {
     </div>
 
     <!-- Coming Soon modal -->
-    <div v-if="comingSoonModal" class="modal-overlay" @click.self="comingSoonModal = false">
+    <div v-if="comingSoonModal" class="modal-overlay">
       <div class="modal">
         <h3>{{ comingSoonName }}</h3>
         <p>This integration is on the roadmap. We'll notify admins as soon as it's available.</p>

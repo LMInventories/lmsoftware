@@ -1,4 +1,5 @@
 <script setup>
+import DatePicker from '../ui/DatePicker.vue'
 import HelpHint from '../ui/HelpHint.vue'
 import { ref, computed, onMounted } from 'vue'
 import api from '../../services/api'
@@ -181,7 +182,7 @@ async function saveCard() {
             <label class="check"><input type="checkbox" v-model="c.draft.invoice_enabled" /> Create and send invoices to this client from InspectPro</label>
             <div class="grid">
               <label>Start invoicing from
-                <input v-model="c.draft.invoice_start_date" type="date" />
+                <DatePicker v-model="c.draft.invoice_start_date" />
               </label>
               <p class="hint wide">Only jobs on or after this date are invoiced here. Set it to the day you stop the old spreadsheet automation for this client, so nothing is sent twice.</p>
               <label class="wide">Invoice email addresses<input v-model="c.draft.invoice_recipients" placeholder="accounts@example.com, other@example.com" /></label>
@@ -221,7 +222,7 @@ async function saveCard() {
             <div class="grid">
               <label class="wide">Pre-inspection email addresses<input v-model="c.draft.pre_inspection_recipients" /></label>
               <label>Days before<input v-model.number="c.draft.pre_inspection_days" type="number" min="0" max="30" /></label>
-              <label>Start sending from<input v-model="c.draft.pre_inspection_start_date" type="date" /></label>
+              <label>Start sending from<DatePicker v-model="c.draft.pre_inspection_start_date" /></label>
               <p class="hint wide">Set this to the day you stop the old spreadsheet automation for this client, so nobody is emailed twice.</p>
               <label class="wide">Subject (optional)<input v-model="c.draft.pre_inspection_subject" /></label>
               <label class="wide">Message (optional)<textarea v-model="c.draft.pre_inspection_body" rows="9"></textarea></label>
@@ -252,7 +253,7 @@ async function saveCard() {
               </div>
               <div class="grid">
                 <label v-if="hasSpecial(c)">Special rates apply to jobs from
-                  <input v-model="c.special.from" type="date" @input="c.special.dirty = true" />
+                  <DatePicker v-model="c.special.from" @update:modelValue="c.special.dirty = true" />
                 </label>
                 <p v-if="hasSpecial(c)" class="hint wide">Jobs before this day keep the standard rate, so past totals in Finance don't change. Leave blank to apply to every job. A fee typed in on the Finance page always wins.</p>
               </div>

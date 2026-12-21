@@ -2420,7 +2420,7 @@ async function moveToReview() {
 
         <!-- ══ ROOM MAPPING MODAL ══════════════════════════════════════ -->
         <Transition name="rm-modal-fade">
-          <div v-if="roomMapping.show" class="rm-overlay" @click.self="closeRoomMappingModal">
+          <div v-if="roomMapping.show" class="rm-overlay">
             <div class="rm-modal">
 
               <div class="rm-modal-hd">
@@ -3374,7 +3374,7 @@ async function moveToReview() {
 
     <!-- ROOM PRESET PICKER -->
     <Teleport to="body">
-      <div v-if="showRoomPicker" class="modal-overlay" @click.self="showRoomPicker = false">
+      <div v-if="showRoomPicker" class="modal-overlay">
         <div class="modal modal-preset-picker">
           <div class="modal-header">
             <h2>Add Rooms</h2>
@@ -3608,7 +3608,7 @@ async function moveToReview() {
     </div>
 
     <!-- PHOTO GRID (View All) -->
-    <div v-if="photoGrid.show" class="pg-overlay" @click.self="closePhotoGrid" @keydown.esc.window="!confirmDialog.visible.value && closePhotoGrid()">
+    <div v-if="photoGrid.show" class="pg-overlay">
       <div class="pg-modal">
 
         <!-- Header -->
@@ -3785,7 +3785,7 @@ async function moveToReview() {
     </div>
 
     <!-- PHOTO MODAL -->
-    <div v-if="showPhotoModal" class="modal-overlay" @click.self="showPhotoModal = false">
+    <div v-if="showPhotoModal" class="modal-overlay">
       <div class="photo-modal">
         <div class="photo-modal-hd">
           <h3>Property Overview Photo</h3>

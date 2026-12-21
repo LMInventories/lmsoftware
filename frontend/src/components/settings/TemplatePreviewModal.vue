@@ -125,7 +125,7 @@ function close() {
 }
 
 function handleKeydown(e) {
-  if (e.key === 'Escape') close()
+  // Esc does not close: only the close button does
 }
 
 onMounted(() => {
@@ -149,7 +149,7 @@ const cleanlinessOptions = [
 </script>
 
 <template>
-  <div class="preview-overlay" @click.self="close">
+  <div class="preview-overlay">
     <!-- Top bar -->
     <div class="preview-topbar">
       <div class="topbar-left">

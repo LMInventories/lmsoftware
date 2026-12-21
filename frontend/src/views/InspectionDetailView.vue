@@ -1,4 +1,5 @@
 <script setup>
+import DatePicker from '../components/ui/DatePicker.vue'
 // Inspection overview. The page holds the data and every save; the cards in
 // components/inspection/ only display it and call back to save.
 // Saves go through saveInspection(), which updates the page from the server's
@@ -715,7 +716,7 @@ onMounted(() => {
         <div class="idv-form">
           <label class="idv-field">
             <span>Date</span>
-            <input v-model="dateForm.date" type="date" class="input-field" />
+            <DatePicker v-model="dateForm.date" class="input-field" />
           </label>
           <label class="idv-field">
             <span>Time</span>

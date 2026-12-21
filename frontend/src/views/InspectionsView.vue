@@ -1,4 +1,5 @@
 ﻿<script setup>
+import DatePicker from '../components/ui/DatePicker.vue'
 import { ref, shallowRef, onMounted, computed, watch, nextTick, defineAsyncComponent } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import api from '../services/api'
@@ -1358,7 +1359,7 @@ onMounted(async () => {
     </div>
 
     <!-- ══ Create Inspection Modal ══════════════════════════════════════ -->
-    <div v-if="showModal" class="modal-overlay" @click.self="showModal = false">
+    <div v-if="showModal" class="modal-overlay">
       <div class="modal modal-wide">
         <div class="modal-header">
           <h2>New Inspection</h2>
@@ -1440,17 +1441,7 @@ onMounted(async () => {
                     maxlength="10"
                     @input="onConductDateInput"
                   />
-                  <label class="date-cal-btn" title="Pick from calendar">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="pointer-events:none;position:relative;z-index:0">
-                      <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-                    </svg>
-                    <input
-                      type="date"
-                      :value="form.conduct_date"
-                      @change="onConductNativeChange"
-                      style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;z-index:1"
-                    />
-                  </label>
+                  <DatePicker variant="icon" :model-value="form.conduct_date" @update:model-value="v => onConductNativeChange({ target: { value: v } })" />
                 </div>
               </div>
 
@@ -1651,7 +1642,7 @@ onMounted(async () => {
     />
 
     <!-- ══ Delete Confirmation Modal ═══════════════════════════════════ -->
-    <div v-if="confirmDeleteId" class="modal-overlay" @click.self="confirmDeleteId = null">
+    <div v-if="confirmDeleteId" class="modal-overlay">
       <div class="modal modal-small confirm-modal">
         <div class="confirm-icon">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
@@ -1668,7 +1659,7 @@ onMounted(async () => {
     </div>
 
     <!-- Date Picker Modal -->
-    <div v-if="showDatePicker" class="modal-overlay" @click.self="showDatePicker = false">
+    <div v-if="showDatePicker" class="modal-overlay">
       <div class="modal modal-small">
         <div class="modal-header">
           <h2>Go to Date</h2>
@@ -1686,17 +1677,7 @@ onMounted(async () => {
                 maxlength="10"
                 @input="onDateDisplayInput"
               />
-              <label class="date-cal-btn" title="Pick from calendar">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="pointer-events:none;position:relative;z-index:0">
-                  <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-                </svg>
-                <input
-                  type="date"
-                  :value="selectedDate"
-                  @change="onNativeDateChange"
-                  style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;z-index:1"
-                />
-              </label>
+              <DatePicker variant="icon" :model-value="selectedDate" @update:model-value="v => onNativeDateChange({ target: { value: v } })" />
             </div>
           </div>
         </div>

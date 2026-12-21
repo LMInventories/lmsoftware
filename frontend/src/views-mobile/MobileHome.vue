@@ -541,7 +541,7 @@ function fmtDate(d) {
   </div>
 
   <!-- ══ CREATE PROPERTY SHEET ═════════════════════════════════════════ -->
-  <div v-if="showPropertySheet" class="mh-overlay" @click.self="showPropertySheet = false">
+  <div v-if="showPropertySheet" class="mh-overlay">
     <div class="mh-sheet">
 
       <div class="mh-sheet-header">
@@ -640,7 +640,7 @@ function fmtDate(d) {
   </div>
 
   <!-- ══ CREATE INSPECTION SHEET ════════════════════════════════��═══════ -->
-  <div v-if="showCreateSheet" class="mh-overlay" @click.self="showCreateSheet = false">
+  <div v-if="showCreateSheet" class="mh-overlay">
     <div class="mh-sheet">
 
       <!-- Sheet header -->

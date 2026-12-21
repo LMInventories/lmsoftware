@@ -1,4 +1,5 @@
 <script setup>
+import DatePicker from '../components/ui/DatePicker.vue'
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import api from '../services/api'
 import { useAuthStore } from '../stores/auth'
@@ -487,8 +488,8 @@ const showTimeGrid = computed(() => mode.value === 'repeating' || view.value !==
     </div>
 
     <form v-if="mode === 'holiday' && !readOnly" class="hol-form" @submit.prevent="addHoliday">
-      <label>From <input type="date" v-model="hf.start" @change="syncHolidayEnd" /></label>
-      <label>To <input type="date" v-model="hf.end" :min="hf.start || undefined" /></label>
+      <label>From <DatePicker v-model="hf.start" @update:modelValue="syncHolidayEnd" /></label>
+      <label>To <DatePicker v-model="hf.end" :min="hf.start || undefined" /></label>
       <label class="chk"><input type="checkbox" v-model="hf.allDay" /> All day</label>
       <template v-if="!hf.allDay">
         <label>Start time <input type="time" step="900" v-model="hf.from" /></label>

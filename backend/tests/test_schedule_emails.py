@@ -69,7 +69,7 @@ def test_admin_tasks_render_in_the_email(app, world):
     from routes.email_service import _admin_tasks_html
     insp = _job(world, 'manager', 3, 'check_out')
     html = _admin_tasks_html([(insp, insp.property)], date.today() + timedelta(days=1))
-    assert 'Admin tasks' in html and 'Arrange Check Out' in html and '+2 days' in html
+    assert 'Admin tasks' in html and 'Confirm access for Check Out' in html and '+2 days' in html
     assert _admin_tasks_html([], date.today()) == ''
 
 
@@ -113,4 +113,4 @@ def test_tasks_only_email_renders(app, world, monkeypatch):
     ok, _ = es.send_clerk_daily_summary(world['manager'], [], admin_tasks=[(job, job.property)],
                                         sheet_date=date.today() + timedelta(days=1))
     assert ok and sent['subject'].startswith('Admin tasks for') and 'no inspections tomorrow' in sent['html']
-    assert 'Arrange Check In' in sent['html']
+    assert 'Confirm access for Check In' in sent['html']

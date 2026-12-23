@@ -50,7 +50,7 @@ _FIELD_LABELS = {
 _FLAG_LABELS = {
     'invoice_paid':     ('Marked Paid', 'Marked Unpaid'),
     'confirmed':        ('Booking confirmed', 'Booking unconfirmed'),
-    'tenant_confirmed': ('Confirmed with tenant', 'Tenant confirmation removed'),
+    'tenant_confirmed': ('Access confirmed', 'Access confirmation removed'),
 }
 _STATUS_LABELS = {
     'created': 'Moved to Created', 'assigned': 'Moved to Assigned', 'active': 'Started',

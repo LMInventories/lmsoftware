@@ -65,15 +65,17 @@ const timeText = computed(() => describeTime(
         v-if="showTenantConfirm"
         type="button"
         :class="['bk-flag', inspection.tenant_confirmed ? 'is-on' : 'is-off']"
-        :title="'Until confirmed, this stays on the assigned admin/manager\'s job sheet as a reminder to arrange it. Changing the date resets it.'"
+        :title="'Access arranged with the agent, landlord or tenant (or keys collected/returned). Until confirmed, this stays on the assigned admin/manager\'s job sheet as a reminder. Changing the date resets it.'"
         @click="toggleField('tenant_confirmed')"
       >
         <span class="bk-flag__dot" aria-hidden="true"></span>
-        {{ inspection.tenant_confirmed ? 'Confirmed with tenant' : 'Not confirmed with tenant' }}
+        {{ inspection.tenant_confirmed ? 'Access confirmed' : 'Access not confirmed' }}
         <span v-if="inspection.tenant_confirmed && inspection.tenant_confirmed_at" class="bk-flag__date">{{ formatUKDate(inspection.tenant_confirmed_at) }}</span>
       </button>
       <template v-if="isAdmin">
+        <!-- Booking confirmation only emails the client when they booked it themselves. -->
         <button
+          v-if="inspection.client_booked || inspection.confirmed"
           type="button"
           :class="['bk-flag', inspection.confirmed ? 'is-on' : 'is-off']"
           :disabled="!inspection.inspector_id"

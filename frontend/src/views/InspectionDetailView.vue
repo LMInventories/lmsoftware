@@ -97,7 +97,7 @@ async function save(updates) {
 const saveField = (field, value) => save({ [field]: value })
 
 const TOGGLE_MESSAGES = {
-  tenant_confirmed: ['Marked as confirmed with tenant', 'Marked as not confirmed with tenant'],
+  tenant_confirmed: ['Access confirmed', 'Access marked as not confirmed'],
   confirmed:        ['Booking confirmed — confirmation email sent to the client', 'Booking marked unconfirmed'],
   invoice_paid:     ['Invoice marked paid', 'Invoice marked unpaid'],
 }
@@ -209,7 +209,7 @@ async function postponeInspection() {
   } catch { /* save() already told the user */ }
 }
 
-// Tenant arrangement only applies to dated, not-yet-started check ins/outs.
+// Access confirmation (agent / landlord / tenant / keys) applies to dated, not-yet-started check ins/outs.
 const showTenantConfirm = computed(() =>
   canEdit.value &&
   !!inspection.value?.conduct_date &&

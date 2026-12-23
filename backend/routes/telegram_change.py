@@ -42,7 +42,7 @@ _TEMPLATE_CHANGE_STATUSES = ('created', 'assigned')
 # "Scheduled" = booked and not yet started. Only these can be postponed (date removed).
 _POSTPONE_STATUSES = ('created', 'assigned')
 
-# Inspection types that get arranged with the tenant (and so can be "confirmed with tenant").
+# Inspection types that get arranged with the tenant (and so can have "access confirmed").
 _TENANT_CONFIRM_TYPES = ('check_in', 'inventory', 'check_out')
 
 _EMAIL_RE = re.compile(r'^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$')
@@ -178,7 +178,7 @@ def propose_change(user, ctx: ChangeContext, inspection_id: int, conduct_date: s
         payload = {'conduct_date': None, 'conduct_time_preference': None, 'scheduled_date': None}
         lines = [f"Postponed — no date (was {insp.conduct_date.strftime('%a %d %b %Y')})"]
         if insp.tenant_confirmed:
-            lines.append('Tenant confirmation cleared (it was for the old date)')
+            lines.append('Access confirmation cleared (it was for the old date)')
         if insp.inspector:
             lines.append(f'Clerk stays {insp.inspector.name}')
         ctx.pending = {
@@ -240,13 +240,13 @@ def propose_change(user, ctx: ChangeContext, inspection_id: int, conduct_date: s
         lines.append(f'Template: {tpl.name}')
     if tenant_confirmed is not None:
         if tenant_confirmed and insp.inspection_type not in _TENANT_CONFIRM_TYPES:
-            return {'error': 'Tenant confirmation only applies to check ins and check outs.'}
+            return {'error': 'Access confirmation only applies to check ins, inventories and check outs.'}
         if tenant_confirmed and not (new_date or insp.conduct_date):
-            return {'error': 'This inspection has no date yet — set one before confirming it with the tenant.'}
+            return {'error': 'This inspection has no date yet — set one before confirming access.'}
         payload['tenant_confirmed'] = bool(tenant_confirmed)
-        lines.append('Check In/Out confirmed with tenant: ' + ('Yes' if tenant_confirmed else 'No'))
+        lines.append('Access confirmed: ' + ('Yes' if tenant_confirmed else 'No'))
     elif conduct_date and insp.tenant_confirmed and new_date != (insp.conduct_date.date() if insp.conduct_date else None):
-        lines.append('Tenant confirmation will reset (new date) — re-confirm once arranged')
+        lines.append('Access confirmation will reset (new date) — re-confirm once arranged')
     if reference_number:
         payload['reference_number'] = reference_number.strip()
         lines.append(f'Reference: {reference_number.strip()}')
@@ -340,7 +340,8 @@ _TOOLS = [t for t in lookup.LOOKUP_TOOLS if t['name'] in _READ_TOOLS] + [
             'override_availability': {'type': 'boolean',
                                       'description': 'Only after the user explicitly chose to override an unavailable clerk'},
             'tenant_confirmed': {'type': 'boolean',
-                                 'description': 'true = the Check In/Out has been confirmed/arranged with the tenant '
+                                 'description': 'Access confirmed. true = access for the job is arranged, whether with '
+                                                'the agent, landlord or tenant, or keys collected/returned '
                                                 '(removes it from the admin task reminder); false = undo'},
             'postpone': {'type': 'boolean',
                          'description': 'Remove the date so the inspection waits, undated, to be rescheduled later. '
@@ -377,9 +378,11 @@ def _system_prompt(user) -> str:
         "email, key location and internal notes. You can also postpone a scheduled inspection (postpone=true): "
         "it keeps its clerk but loses its date and waits to be rescheduled later; give it a new date any time "
         "with a normal date change. Postponing only works on booked, not-yet-started inspections.\n"
-        "- For a check in/out, 'confirmed with tenant' (tenant_confirmed=true) records that it has been arranged "
-        "with the tenant, which stops it appearing in the admin task reminder; tenant_confirmed=false undoes it. "
-        "Moving a job to a new date resets it automatically.\n"
+        "- For a check in/inventory/check out, 'access confirmed' (tenant_confirmed=true) records that access is "
+        "arranged, whether with the agent, landlord or tenant (or keys collected/returned), which stops it "
+        "appearing in the admin task reminder; tenant_confirmed=false undoes it. Treat 'confirmed with tenant', "
+        "'access confirmed' and 'access sorted' as the same thing. Moving a job to a new date resets it "
+        "automatically.\n"
         "- Identify the inspection first (search_inspections / get_schedule / get_inspection). If more than "
         "one could match, list them briefly and ask which. Never guess.\n"
         "- Convert relative dates ('Friday', 'next Tuesday') to an ISO date from today's date.\n"

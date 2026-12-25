@@ -200,6 +200,10 @@ def create_app():
         refusal = _platform.gate(_request.method, _request.path)
         return (jsonify(refusal[0]), refusal[1]) if refusal else None
 
+    # Logs "[perf] METHOD /path 1234ms db=1100ms queries=57" for any request over 1s.
+    from utils.request_timing import install as _install_request_timing
+    _install_request_timing(app)
+
     # Optional blueprints — register only if the file exists
     _optional = [
         ('routes.system_settings', 'system_settings_bp', '/api/system-settings'),

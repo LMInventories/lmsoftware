@@ -10,6 +10,10 @@ from models import db, TranscriptionUsage, Inspection
 from routes.inspections import _AS_INVENTORY_RE
 from routes import transcription_vocabulary as vocab
 
+# Model used for the transcript -> field-fill step. Overridable from the environment
+# (Railway variable CLAUDE_FILL_MODEL) so it can be switched, or switched back, without a deploy.
+CLAUDE_FILL_MODEL = os.environ.get('CLAUDE_FILL_MODEL', 'claude-haiku-4-5')
+
 transcribe_bp = Blueprint('transcribe', __name__)
 
 
@@ -880,7 +884,7 @@ VERBATIM RULES — absolute, no exceptions:
 Return ONLY valid JSON, no markdown:
 {{"condition": "..."}}"""
         message = client.messages.create(
-            model='claude-haiku-4-5',
+            model=CLAUDE_FILL_MODEL,
             max_tokens=200,
             messages=[
                 {'role': 'user',      'content': co_prompt},
@@ -916,7 +920,7 @@ RULES — absolute, no exceptions:
 Return ONLY valid JSON, no markdown:
 {{"condition": "..."}}"""
         message = client.messages.create(
-            model='claude-haiku-4-5',
+            model=CLAUDE_FILL_MODEL,
             max_tokens=200,
             messages=[
                 {'role': 'user',      'content': dmg_prompt},
@@ -1074,7 +1078,7 @@ CRITICAL LANGUAGE RULES:
 {field_instructions}"""
 
     message = client.messages.create(
-        model='claude-haiku-4-5',
+        model=CLAUDE_FILL_MODEL,
         max_tokens=300,
         messages=[
             {'role': 'user',      'content': prompt},
@@ -1137,7 +1141,7 @@ Return ONLY valid JSON in this exact shape (no markdown):
 }}"""
 
     message = client.messages.create(
-        model='claude-haiku-4-5',
+        model=CLAUDE_FILL_MODEL,
         max_tokens=4000,
         messages=[
             {'role': 'user',      'content': prompt},
@@ -1212,7 +1216,7 @@ Return ONLY valid JSON, no markdown. Use the exact shape below, omitting keys th
   "_subs": [{{"description": "...", "condition": "..."}}]}}"""
 
     message = client.messages.create(
-        model='claude-haiku-4-5',
+        model=CLAUDE_FILL_MODEL,
         max_tokens=500,
         messages=[
             {'role': 'user',      'content': prompt},
@@ -3531,7 +3535,7 @@ The "_delete" flag is only included when the clerk says "Please Delete" for that
 }}"""
 
     message = client.messages.create(
-        model='claude-haiku-4-5',
+        model=CLAUDE_FILL_MODEL,
         max_tokens=8000,
         messages=[
             {'role': 'user',      'content': prompt},
@@ -3633,7 +3637,7 @@ Example output:
 }}"""
 
     message = client.messages.create(
-        model='claude-haiku-4-5',
+        model=CLAUDE_FILL_MODEL,
         max_tokens=8000,
         messages=[
             {'role': 'user',      'content': prompt},
@@ -3826,7 +3830,7 @@ Return ONLY valid JSON — no markdown, no extra text.
 }}"""
 
     message = client.messages.create(
-        model='claude-haiku-4-5',
+        model=CLAUDE_FILL_MODEL,
         max_tokens=8000,
         messages=[
             {'role': 'user',      'content': prompt},
@@ -4044,7 +4048,7 @@ Example output format for this section type:
 Return ONLY valid JSON matching that shape — no markdown, no extra text, real item IDs only."""
 
     message = client.messages.create(
-        model='claude-haiku-4-5',
+        model=CLAUDE_FILL_MODEL,
         max_tokens=3000,
         messages=[
             {'role': 'user',      'content': prompt},
@@ -4879,7 +4883,7 @@ CRITICAL JSON FORMATTING:
 - Do NOT append room names to findings — the room header already shows the location."""
 
     message = client.messages.create(
-        model='claude-haiku-4-5',
+        model=CLAUDE_FILL_MODEL,
         max_tokens=4000,
         messages=[
             {'role': 'user',      'content': prompt},

@@ -6,6 +6,10 @@ set -u
 if [ -z "${OLD_URL:-}" ] || [ -z "${NEW_URL:-}" ]; then
   echo "[mig] OLD_URL / NEW_URL not set yet - waiting"; sleep 86400; exit 0
 fi
+# Railway variable values can carry stray whitespace/newlines; connection strings must not.
+OLD_URL=$(printf %s "$OLD_URL" | tr -d '[:space:]')
+NEW_URL=$(printf %s "$NEW_URL" | tr -d '[:space:]')
+echo "[mig] old host: $(printf %s "$OLD_URL" | sed -E 's#^[a-z]+://[^@]*@([^/:]+).*#\1#')  new host: $(printf %s "$NEW_URL" | sed -E 's#^[a-z]+://[^@]*@([^/:]+).*#\1#')"
 counts() {
   psql "$1" -At -c "SELECT quote_ident(schemaname)||'.'||quote_ident(tablename) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema') ORDER BY 1" \
   | while read -r t; do echo "$t $(psql "$1" -At -c "select count(*) from $t")"; done

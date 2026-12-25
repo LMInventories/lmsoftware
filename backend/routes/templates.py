@@ -1,5 +1,6 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required
+from sqlalchemy.orm import selectinload
 from models import db, Template, Section, Item
 from permissions import require_admin_or_manager
 import copy
@@ -34,7 +35,13 @@ def get_templates():
     # Exclude transient templates (auto-generated PDF-import skeletons).
     # They still exist in the DB so inspections can reference them, but they
     # should not appear in the Templates management UI.
-    templates = Template.query.filter(
+    # selectinload fetches every template's sections, and every section's items,
+    # in one query each (3 in total). Without it each template and each section
+    # lazy-loaded its children one query at a time: hundreds of database round
+    # trips, which is what made this page take 12+ seconds.
+    templates = Template.query.options(
+        selectinload(Template.sections).selectinload(Section.items)
+    ).filter(
         (Template.is_transient == False) | (Template.is_transient == None)
     ).order_by(Template.name).all()
     return jsonify([t.to_dict() for t in templates])

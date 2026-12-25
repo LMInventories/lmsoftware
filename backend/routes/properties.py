@@ -2,6 +2,7 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from models import db, Property, Client
 from permissions import get_current_user, filter_properties_for_user, is_admin_or_manager, is_client
+from sqlalchemy import case, func
 from sqlalchemy.orm import joinedload, selectinload, defer
 import time
 
@@ -45,14 +46,23 @@ def _property_query_slim():
     defer(overview_photo) means the base64 photo TEXT is never fetched from the
     DB at all (not just stripped from the response). Client logo blobs follow
     the same pattern — they're not needed on the list page.
+
+    The list does show a photo when it is a short https:// URL, so that value
+    is selected as an extra column that is NULL for base64 blobs. Reading the
+    deferred column per property instead would run one query per row (150
+    properties = 150 round trips). Rows come back as (Property, photo_url).
     """
+    photo_url = case(
+        (func.substr(Property.overview_photo, 1, 8) == 'https://', Property.overview_photo),
+        else_=None,
+    ).label('photo_url')
     return Property.query.options(
         defer(Property.overview_photo),
         joinedload(Property.client).options(
             defer(Client.logo),
             defer(Client.logo_inverted),
         ),
-    )
+    ).add_columns(photo_url)
 
 
 def _property_query_eager():
@@ -63,7 +73,7 @@ def _property_query_eager():
     )
 
 
-def _property_list_item(p):
+def _property_list_item(p, photo=None):
     """Slim serialiser for the list endpoint.
 
     Omits the inspections collection (not shown on the list page) and strips
@@ -71,9 +81,6 @@ def _property_list_item(p):
     every property in one response is the single biggest payload cost. S3 URLs
     are short strings and are kept as-is.
     """
-    photo = p.overview_photo
-    if photo and not photo.startswith('https://'):
-        photo = None
     return {
         'id':                p.id,
         'client_id':         p.client_id,
@@ -123,8 +130,7 @@ def get_properties():
     if cached is not None:
         return jsonify(cached)
     query = filter_properties_for_user(_property_query_slim(), user)
-    properties = query.all()
-    data = [_property_list_item(p) for p in properties]
+    data = [_property_list_item(p, photo) for p, photo in query.all()]
     _prop_cache_set(cache_key, data)
     return jsonify(data)
 
